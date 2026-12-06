@@ -384,3 +384,70 @@ def _crop_source(st, f):
         img = Image.open(cand).convert("RGB")
         return img, img.width / (f["width"] or img.width)
     raise HTTPException(503, "original unavailable and no cached preview")
+
+
+# ---------------------------------------------------------------- "same person" from a photo
+_emb_cache: dict = {"key": None, "ids": None, "img": None, "mat": None}
+
+
+def _all_embeddings(st):
+    """All current-model face embeddings with their image ids, cached until faces are added or removed."""
+    import numpy as np
+    from ..faces.engine import EMBED_DIM, MODEL_ID
+    key = tuple(st.db.one("""SELECT COUNT(*) AS n, COALESCE(MAX(face_id),0) AS m, COALESCE(SUM(face_id),0) AS s
+        FROM face_embeddings WHERE model_id=:m""", m=MODEL_ID).values())
+    if _emb_cache["key"] != key:
+        rows = st.db.all("""SELECT f.id, f.image_id, e.vector FROM faces f JOIN face_embeddings e ON e.face_id=f.id
+            WHERE e.model_id=:m AND e.dim=:d""", m=MODEL_ID, d=EMBED_DIM)
+        _emb_cache.update(
+            key=key,
+            ids=np.array([r["id"] for r in rows], np.int64),
+            img=np.array([r["image_id"] for r in rows], np.int64),
+            mat=np.vstack([np.frombuffer(r["vector"], np.float32) for r in rows]) if rows else np.zeros((0, EMBED_DIM), np.float32),
+        )
+    return _emb_cache["ids"], _emb_cache["img"], _emb_cache["mat"]
+
+
+@router.get("/faces/{face_id}/same-person")
+def same_person(face_id: int, request: Request, limit: int = Query(120, ge=1, le=500)):
+    """Photos of the person whose face this is.
+    Named face (confirmed/auto): that person's photos. Unnamed face: photos with a face that looks like it,
+    ranked by face similarity (only matches at or above the review-suggestion threshold)."""
+    import numpy as np
+    from .. import settings as S
+    from ..queries import LIST_COLS, image_summary
+    st = get_state(request)
+    face = st.db.one(f"""SELECT f.id, f.image_id, a.person_id, p.name AS person_name FROM faces f
+        LEFT JOIN face_assignments a ON a.face_id=f.id AND a.state IN {KNOWN}
+        LEFT JOIN people p ON p.id=a.person_id WHERE f.id=:f""", f=face_id)
+    if not face:
+        raise HTTPException(404, "face not found")
+    vis = "i.status='ok' AND i.trashed_at IS NULL AND i.missing_since IS NULL"
+    if face["person_id"]:
+        where = f"""{vis} AND i.id IN (SELECT f.image_id FROM face_assignments a JOIN faces f ON f.id=a.face_id
+                     WHERE a.person_id=:p AND a.state IN {KNOWN})"""
+        total = st.db.scalar(f"SELECT COUNT(*) FROM images i WHERE {where}", p=face["person_id"])
+        rows = st.db.all(f"SELECT {LIST_COLS} FROM images i WHERE {where} ORDER BY i.taken_at DESC, i.id DESC LIMIT :l",
+                         p=face["person_id"], l=limit)
+        return {"mode": "person", "person": {"id": face["person_id"], "name": face["person_name"]},
+                "total": total, "items": [image_summary(r) for r in rows]}
+
+    ids, img, mat = _all_embeddings(st)
+    pos = np.nonzero(ids == face_id)[0]
+    if not len(pos):
+        return {"mode": "lookalike", "total": 0, "items": [], "threshold": None}
+    sims = mat @ mat[pos[0]]
+    threshold = float(S.thresholds(st.db)["suggest"])
+    keep = (sims >= threshold) & (img != face["image_id"])
+    best: dict[int, float] = {}
+    for i_id, s in zip(img[keep].tolist(), sims[keep].tolist()):
+        if s > best.get(i_id, -1.0):
+            best[i_id] = s
+    ranked = sorted(best.items(), key=lambda kv: -kv[1])
+    if not ranked:
+        return {"mode": "lookalike", "total": 0, "items": [], "threshold": round(threshold, 3)}
+    score = dict(ranked)
+    cand = [i for i, _ in ranked[: limit * 2]]
+    rows = st.db.all(f"SELECT {LIST_COLS} FROM images i WHERE {vis} AND i.id IN ({','.join(map(str, cand))})")
+    items = sorted((dict(image_summary(r), score=round(score[r["id"]], 3)) for r in rows), key=lambda x: -x["score"])
+    return {"mode": "lookalike", "total": len(ranked), "items": items[:limit], "threshold": round(threshold, 3)}

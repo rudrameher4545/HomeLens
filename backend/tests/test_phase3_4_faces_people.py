@@ -220,3 +220,27 @@ def test_export_contains_labels_but_no_embeddings(indexed):
     data = client.get("/api/system/export").json()
     assert data["people"][0]["name"] == "Eileen" and len(data["face_labels"]) == 1
     assert "vector" not in str(data) and "embedding" not in str(data)
+
+
+@needs_models
+def test_same_person_from_a_photo(indexed):
+    """Face button in the viewer: unnamed face -> lookalike photos ranked by similarity (never the photo
+    itself, never no-face photos); named face -> that person's photos."""
+    client, app, cfg, paths = indexed
+    db = app.state.rg.db
+    astro = faces_of(db, "astronaut.jpg")[0]
+    r = client.get(f"/api/faces/{astro['id']}/same-person").json()
+    assert r["mode"] == "lookalike"
+    names = [it["filename"] for it in r["items"]]
+    assert "astronaut.jpg" not in names
+    assert "astronaut_flip.jpg" in names, "the same face (mirrored) is found"
+    assert not {"coffee.png", "cat.webp", "rocket.tif"} & set(names)
+    scores = [it["score"] for it in r["items"]]
+    assert scores == sorted(scores, reverse=True) and min(scores) >= r["threshold"]
+
+    p = client.post("/api/people", json={"name": "Eileen", "face_ids": [astro["id"]]})
+    assert p.status_code == 200, p.text
+    r2 = client.get(f"/api/faces/{astro['id']}/same-person").json()
+    assert r2["mode"] == "person" and r2["person"]["name"] == "Eileen"
+    assert "astronaut.jpg" in [it["filename"] for it in r2["items"]] and r2["total"] >= 1
+    assert client.get("/api/faces/999999/same-person").status_code == 404

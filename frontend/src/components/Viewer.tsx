@@ -1,17 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion, type PanInfo } from 'framer-motion'
 import {
-  Check, ChevronLeft, ChevronRight, Download, Expand, FolderPlus, Heart, Images, Info, Pause, Play,
-  RotateCcw, RotateCw, ScanFace, Trash2, UserRound, X,
+  Check, ChevronLeft, ChevronRight, Download, Expand, FolderPlus, Heart, Images, Info, Loader2, Pause, Play,
+  RotateCcw, RotateCw, Scan, ScanFace, Trash2, UserRound, X,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch'
 import { Link } from 'react-router-dom'
-import { api, faceUrl, originalUrl, thumbUrl, type ImageDetail, type ImageItem } from '../lib/api'
+import { api, faceUrl, originalUrl, thumbUrl, type FaceInfo, type ImageDetail, type ImageItem } from '../lib/api'
 import { cn, fmtBytes, fmtDate } from '../lib/utils'
 import PersonPicker from './PersonPicker'
 import { AddToAlbum } from './SelectionBar'
-import { Dialog, useToast } from './ui'
+import { Button, Dialog, useToast } from './ui'
 
 interface Props {
   items: ImageItem[]
@@ -82,6 +82,7 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
   const [scale, setScale] = useState(1)
   const [albumOpen, setAlbumOpen] = useState(false)
   const [similarOpen, setSimilarOpen] = useState(false)
+  const [facesOpen, setFacesOpen] = useState(false)
   const [dir, setDir] = useState(0)
   const zoomRef = useRef<ReactZoomPanPinchContentRef>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -176,6 +177,7 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
         setSlideshow((v) => !v)
       } else if (e.key === 'Delete' || e.key === 'Backspace') trash()
       else if (e.key === 'r') rotate(90)
+      else if (e.key === 'p') setFacesOpen(true)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -223,7 +225,7 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
                   <div className="text-[12px] text-white/60 truncate">{fmtDate(item.taken_at, { timeStyle: 'short' })} · {item.filename}</div>
                 </div>
                 <button className={cn(iconBtn, 'hidden sm:grid')} onClick={() => setSlideshow((v) => !v)} aria-label="Slideshow" title="Slideshow (space)">{slideshow ? <Pause size={19} /> : <Play size={19} />}</button>
-                <button className={cn(iconBtn, boxes && 'bg-white/15')} onClick={() => setBoxes((v) => !v)} aria-label="Face boxes" title="Show faces"><ScanFace size={19} /></button>
+                <button className={cn(iconBtn, boxes && 'bg-white/15')} onClick={() => setBoxes((v) => !v)} aria-label="Face boxes" title="Show face boxes"><Scan size={19} /></button>
                 <button className={cn(iconBtn, fullRes && 'bg-white/15')} onClick={() => setFullRes((v) => !v)} aria-label="Full resolution" title="Full resolution"><Expand size={19} /></button>
                 <button className={cn(iconBtn, info && 'bg-white/15')} onClick={() => setInfo((v) => !v)} aria-label="Info" title="Info (i)"><Info size={20} /></button>
               </div>
@@ -299,8 +301,10 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
                 {!trashMode && <button className={iconBtn} onClick={toggleFav} aria-label="Favorite" title="Favorite (f)"><Heart size={21} className={cn(d?.favorite && 'fill-white')} /></button>}
                 <a className={iconBtn} href={originalUrl(item.id, { download: true })} download aria-label="Download" title="Download original"><Download size={21} /></a>
                 {!trashMode && <button className={iconBtn} onClick={() => setAlbumOpen(true)} aria-label="Add to album" title="Add to album"><FolderPlus size={21} /></button>}
-                <button className={iconBtn} onClick={() => rotate(-90)} aria-label="Rotate left" title="Rotate left"><RotateCcw size={20} /></button>
-                <button className={cn(iconBtn, 'hidden sm:grid')} onClick={() => rotate(90)} aria-label="Rotate right" title="Rotate right (r)"><RotateCw size={20} /></button>
+                <button className={cn(iconBtn, 'relative')} onClick={() => setFacesOpen(true)} aria-label="People in this photo" title="People in this photo (p)">
+                  <ScanFace size={21} />
+                  {item.faces > 0 && <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-accent text-accent-fg text-[10px] font-semibold grid place-items-center">{item.faces}</span>}
+                </button>
                 <button className={iconBtn} onClick={() => setSimilarOpen(true)} aria-label="Similar" title="Similar images"><Images size={21} /></button>
                 <button className={iconBtn} onClick={trash} aria-label={trashMode ? 'Restore' : 'Delete'} title={trashMode ? 'Restore' : 'Move to Trash'}>
                   {trashMode ? <RotateCcw size={21} /> : <Trash2 size={21} />}
@@ -319,13 +323,14 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
             exit={{ x: 40, opacity: 0 }}
             className="fixed md:static inset-x-0 bottom-0 md:inset-auto z-20 md:z-auto w-full md:w-[360px] max-h-[62vh] md:max-h-none overflow-y-auto bg-[#111113] md:border-l border-white/10 rounded-t-3xl md:rounded-none pb-safe text-[14px]"
           >
-            <InfoPanel d={d} onClose={() => setInfo(false)} />
+            <InfoPanel d={d} onClose={() => setInfo(false)} onRotate={rotate} />
           </motion.aside>
         )}
       </AnimatePresence>
 
       <AddToAlbum open={albumOpen} onOpenChange={setAlbumOpen} ids={[item.id]} onDone={() => setAlbumOpen(false)} />
       <SimilarDialog open={similarOpen} onOpenChange={setSimilarOpen} id={item.id} />
+      <SamePersonSheet open={facesOpen} onOpenChange={setFacesOpen} detail={d} loading={detail.isLoading} />
     </motion.div>
   )
 }
@@ -366,7 +371,7 @@ function Progressive({ item, detail, fullRes, rotation, rotated, box }: { item: 
   )
 }
 
-function InfoPanel({ d, onClose }: { d: ImageDetail; onClose: () => void }) {
+function InfoPanel({ d, onClose, onRotate }: { d: ImageDetail; onClose: () => void; onRotate: (deg: number) => void }) {
   const [picker, setPicker] = useState<{ face: number; from?: number } | null>(null)
   const qc = useQueryClient()
   const toast = useToast()
@@ -393,6 +398,11 @@ function InfoPanel({ d, onClose }: { d: ImageDetail; onClose: () => void }) {
       </div>
       <div className="font-medium break-all">{d.filename}</div>
       <div className="text-white/50 mb-4">{fmtDate(d.taken_at, { dateStyle: 'full', timeStyle: 'short' })}{d.taken_source !== 'exif' && ' (file date)'}</div>
+      <div className="flex items-center gap-2 mb-4">
+        <span className="text-white/50 flex-1">Rotate <span className="text-[12px]">(display only, file unchanged)</span></span>
+        <button className="h-9 w-9 grid place-items-center rounded-full bg-white/10 hover:bg-white/20" onClick={() => onRotate(-90)} aria-label="Rotate left"><RotateCcw size={17} /></button>
+        <button className="h-9 w-9 grid place-items-center rounded-full bg-white/10 hover:bg-white/20" onClick={() => onRotate(90)} aria-label="Rotate right"><RotateCw size={17} /></button>
+      </div>
       <div className="rounded-2xl bg-white/5 p-3 mb-4">
         {row('Camera', [d.camera_make, d.camera_model].filter(Boolean).join(' '))}
         {row('Lens', exif.LensModel as string)}
@@ -471,6 +481,125 @@ function SimilarDialog({ open, onOpenChange, id }: { open: boolean; onOpenChange
       </Dialog>
       <AnimatePresence>
         {sub !== null && q.data && <Viewer items={q.data.items} index={sub} onIndex={setSub} onClose={() => setSub(null)} />}
+      </AnimatePresence>
+    </>
+  )
+}
+
+/** Calls useBackToClose while mounted: lets the phone Back gesture close a sheet before the viewer. */
+function BackCloses({ onClose }: { onClose: () => void }) {
+  useBackToClose(onClose)
+  return null
+}
+
+interface SamePerson {
+  mode: 'person' | 'lookalike'
+  person?: { id: number; name: string }
+  total: number
+  threshold?: number | null
+  items: (ImageItem & { score?: number })[]
+}
+
+const isNamed = (f: FaceInfo) => !!f.person_id && (f.state === 'confirmed' || f.state === 'auto')
+
+/** Face button in the viewer: pick a face from this photo and see every photo of that person. */
+function SamePersonSheet({ open, onOpenChange, detail, loading }: { open: boolean; onOpenChange: (o: boolean) => void; detail?: ImageDetail; loading: boolean }) {
+  const qc = useQueryClient()
+  const faces = (detail?.faces ?? []).slice().sort((a, b) => Number(isNamed(b)) - Number(isNamed(a)) || b.quality - a.quality)
+  const [picked, setPicked] = useState<number | null>(null)
+  const face = faces.find((f) => f.id === picked) ?? faces[0]
+  const [naming, setNaming] = useState(false)
+  const [sub, setSub] = useState<number | null>(null)
+  const q = useQuery({
+    queryKey: ['same-person', face?.id, face?.person_id, face?.state],
+    queryFn: () => api.get<SamePerson>(`/api/faces/${face!.id}/same-person?limit=200`),
+    enabled: open && !!face,
+  })
+  const r = q.data
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange} title="People in this photo" wide>
+        {open && <BackCloses onClose={() => onOpenChange(false)} />}
+        {loading || !detail ? (
+          <div className="grid place-items-center h-32 text-muted"><Loader2 className="animate-spin" /></div>
+        ) : detail.face_status !== 'done' ? (
+          <p className="text-muted text-[15px] py-6 text-center">
+            {detail.face_status === 'pending' ? 'Faces in this photo haven’t been analysed yet. Check back once indexing finishes.' : 'Faces could not be analysed for this photo.'}
+          </p>
+        ) : faces.length === 0 ? (
+          <p className="text-muted text-[15px] py-6 text-center">No faces found in this photo.</p>
+        ) : (
+          <>
+            {/* faces in this photo */}
+            <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-5 px-5 pb-1">
+              {faces.map((f) => {
+                const sel = f.id === face?.id
+                return (
+                  <button key={f.id} onClick={() => setPicked(f.id)} className="flex flex-col items-center gap-1 w-[76px] shrink-0">
+                    <img src={faceUrl(f.id)} alt="" className={cn('h-[60px] w-[60px] rounded-full object-cover bg-elev transition', sel ? 'ring-[3px] ring-accent ring-offset-2 ring-offset-[var(--bg)]' : 'opacity-70')} />
+                    <span className={cn('text-[12px] leading-tight text-center w-full line-clamp-2 break-words', sel ? 'font-semibold' : 'text-muted')}>
+                      {isNamed(f) ? f.person_name : f.state === 'suggested' ? `${f.person_name}?` : 'Unnamed'}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* who + action */}
+            {face && (
+              <div className="flex items-center gap-3 mt-4 mb-3">
+                <div className="flex-1 min-w-0">
+                  <div className="text-[17px] font-semibold truncate">{r?.mode === 'person' ? r.person?.name : 'Unnamed person'}</div>
+                  <div className="text-[13px] text-muted">
+                    {q.isLoading ? 'Searching…' : r?.mode === 'person'
+                      ? `${r.total.toLocaleString()} ${r.total === 1 ? 'photo' : 'photos'}`
+                      : r && r.total > 0 ? `${r.total.toLocaleString()} more ${r.total === 1 ? 'photo looks' : 'photos look'} like this face` : 'No other photos look like this face yet'}
+                  </div>
+                </div>
+                {r?.mode === 'person' ? (
+                  <Link replace to={`/people/${r.person!.id}`} onClick={() => onOpenChange(false)}><Button size="sm">Open</Button></Link>
+                ) : (
+                  <Button size="sm" variant="primary" onClick={() => setNaming(true)}><UserRound size={15} />Name</Button>
+                )}
+              </div>
+            )}
+
+            {/* photos */}
+            {q.isLoading ? (
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-[2px] -mx-5 sm:mx-0">{Array.from({ length: 9 }).map((_, i) => <div key={i} className="skeleton aspect-square" />)}</div>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-[2px] -mx-5 sm:mx-0 sm:rounded-xl overflow-hidden">
+                {r?.items.map((it, i) => (
+                  <button key={it.id} onClick={() => { onOpenChange(false); setSub(i) }} className="relative aspect-square bg-elev overflow-hidden active:opacity-80">
+                    <img src={thumbUrl(it.id, 's', it.v)} className="w-full h-full object-cover" alt="" loading="lazy" />
+                  </button>
+                ))}
+              </div>
+            )}
+            {r?.mode === 'lookalike' && r.total > 0 && (
+              <p className="text-[12px] text-muted mt-3">Best matches first. Name this person to keep these photos together and improve recognition.</p>
+            )}
+            {r && r.total > r.items.length && r.mode === 'person' && (
+              <p className="text-[12px] text-muted mt-3">Showing the {r.items.length} newest. Tap Open to see all.</p>
+            )}
+          </>
+        )}
+      </Dialog>
+      {naming && face && (
+        <PersonPicker
+          open
+          onOpenChange={(o) => !o && setNaming(false)}
+          faceIds={[face.id]}
+          onDone={() => {
+            setNaming(false)
+            qc.invalidateQueries({ queryKey: ['image', detail?.id] })
+            qc.invalidateQueries({ queryKey: ['same-person'] })
+          }}
+        />
+      )}
+      <AnimatePresence>
+        {sub !== null && r && <Viewer items={r.items} index={sub} onIndex={setSub} onClose={() => setSub(null)} />}
       </AnimatePresence>
     </>
   )
