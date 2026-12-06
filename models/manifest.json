@@ -1,0 +1,20 @@
+{
+  "pack": "insightface buffalo_l v0.7",
+  "source_url": "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip",
+  "source_size_mb": 288,
+  "source_sha256": null,
+  "license": "InsightFace pretrained models: non-commercial research use only. Code: MIT.",
+  "files": {
+    "det_10g.onnx": {
+      "role": "detector",
+      "arch": "SCRFD-10GF",
+      "sha256": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
+    },
+    "w600k_r50.onnx": {
+      "role": "embedder",
+      "arch": "ArcFace R50 WebFace600K",
+      "dim": 512,
+      "sha256": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43"
+    }
+  }
+}

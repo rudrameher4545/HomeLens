@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+data/
+*.db
+*.db-wal
+*.db-shm
+*.onnx
+*.pem
+.env
+.DS_Store
+docs/evidence/*.log
