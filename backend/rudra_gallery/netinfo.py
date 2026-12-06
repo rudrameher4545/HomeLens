@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import logging
 import socket
+import threading
 
 import psutil
 import qrcode
@@ -53,12 +54,21 @@ class MDNS:
     def __init__(self):
         self.zc = None
         self.info = None
+        self._lock = threading.Lock()
+        self._stopped = False
 
-    def start(self, name: str, port: int, ips: list[str], https: bool) -> bool:
+    def start(self, name: str, port: int, ips: list[str], https: bool) -> None:
+        """Register in a background thread: registration can block for ~30 s on networks that drop
+        multicast, and mDNS is only a convenience, so server startup never waits for it."""
+        threading.Thread(target=self._register, args=(name, port, ips, https),
+                         name="mdns-register", daemon=True).start()
+
+    def _register(self, name: str, port: int, ips: list[str], https: bool) -> bool:
+        zc = None
         try:
             from zeroconf import ServiceInfo, Zeroconf
-            self.zc = Zeroconf()
-            self.info = ServiceInfo(
+            zc = Zeroconf()
+            info = ServiceInfo(
                 "_https._tcp.local." if https else "_http._tcp.local.",
                 f"Rudra Gallery AI._{'https' if https else 'http'}._tcp.local.",
                 addresses=[socket.inet_aton(ip) for ip in ips],
@@ -66,13 +76,26 @@ class MDNS:
                 server=f"{name}.local.",
                 properties={"path": "/"},
             )
-            self.zc.register_service(self.info, allow_name_change=True)
+            zc.register_service(info, allow_name_change=True)
+            with self._lock:
+                if self._stopped:
+                    raise RuntimeError("server stopped during registration")
+                self.zc, self.info = zc, info
+            log.info("mDNS: advertised %s.local", name)
             return True
         except Exception as e:  # mDNS is a convenience; never fatal
-            log.warning("mDNS registration failed: %s", e)
+            log.warning("mDNS registration failed (%s): %s - use the IP address instead",
+                        type(e).__name__, e)
+            if zc is not None:
+                try:
+                    zc.close()
+                except Exception:
+                    pass
             return False
 
     def stop(self) -> None:
+        with self._lock:
+            self._stopped = True
         try:
             if self.zc and self.info:
                 self.zc.unregister_service(self.info)
