@@ -1,9 +1,10 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, Grid2x2, Heart, LayoutGrid, Minus, Plus } from 'lucide-react'
+import { Check, ChevronDown, Grid2x2, Heart, LayoutGrid, Loader2, Minus, Plus } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, qs, thumbUrl, type ImageItem, type Page } from '../lib/api'
+import { tick } from '../lib/haptics'
 import { cn, dayKey, fmtDay } from '../lib/utils'
 import SelectionBar from './SelectionBar'
 import Viewer from './Viewer'
@@ -11,6 +12,8 @@ import Viewer from './Viewer'
 export type GridParams = Record<string, string | number | boolean | undefined | null | (string | number)[]>
 type Mode = 'justified' | 'square'
 const GAP = 2
+/** Grid sizes a pinch steps through on phones: about 5, 4, 3, 2 and 1 photos across. */
+const PINCH_STEPS = [110, 150, 200, 300, 420]
 
 type Row =
   | { kind: 'header'; key: string; label: string; h: number; count: number; ids: number[] }
@@ -27,7 +30,7 @@ export function useGridPrefs() {
 function buildRows(items: ImageItem[], width: number, mode: Mode, size: number, group: boolean): Row[] {
   const rows: Row[] = []
   if (width <= 0) return rows
-  const target = width < 500 ? Math.max(90, size * 0.62) : size
+  const target = width < 500 ? Math.max(60, size * 0.62) : size
   const groups: { key: string; label: string; items: { item: ImageItem; index: number }[] }[] = []
   items.forEach((item, index) => {
     const key = group ? dayKey(item.taken_at) : 'all'
@@ -124,6 +127,91 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
     getItemKey: (i) => rows[i].key,
   })
   useEffect(() => virt.measure(), [rows, virt])
+
+  // ---- pinch the grid to change photo size (phones), keeping the photo under your fingers in place
+  const sizeRef = useRef(size)
+  sizeRef.current = size
+  const anchor = useRef<{ index: number; clientY: number } | null>(null)
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    let d0 = 0
+    let fy = 0
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+    const step = (dir: 1 | -1) => {
+      const cur = sizeRef.current
+      const i = PINCH_STEPS.findIndex((x) => x >= cur - 5)
+      const at = i < 0 ? PINCH_STEPS.length - 1 : i
+      const next = PINCH_STEPS[Math.min(PINCH_STEPS.length - 1, Math.max(0, at + dir))]
+      if (next === cur) return
+      // remember which photo is under the fingers
+      const hit = document.elementFromPoint(window.innerWidth / 2, fy)?.closest('[data-index]') as HTMLElement | null
+      if (hit) anchor.current = { index: Number(hit.dataset.index), clientY: fy }
+      tick(10)
+      sizeRef.current = next
+      setSize(next)
+      requestAnimationFrame(() => {
+        el.style.transformOrigin = `50% ${fy - el.getBoundingClientRect().top}px`
+        el.animate([{ transform: `scale(${dir > 0 ? 0.88 : 1.12})`, opacity: 0.55 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.9,.25,1)' })
+      })
+    }
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        d0 = dist(e.touches)
+        fy = (e.touches[0].clientY + e.touches[1].clientY) / 2
+      }
+    }
+    const onMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !d0) return
+      e.preventDefault()
+      const r = dist(e.touches) / d0
+      if (r > 1.28) { step(1); d0 = dist(e.touches) }
+      else if (r < 0.78) { step(-1); d0 = dist(e.touches) }
+    }
+    const onEnd = (e: TouchEvent) => { if (e.touches.length < 2) d0 = 0 }
+    const noZoom = (e: Event) => e.preventDefault()   // iOS Safari page zoom
+    el.addEventListener('touchstart', onStart, { passive: true })
+    el.addEventListener('touchmove', onMove, { passive: false })
+    el.addEventListener('touchend', onEnd)
+    el.addEventListener('gesturestart', noZoom)
+    return () => {
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+      el.removeEventListener('gesturestart', noZoom)
+    }
+  }, [setSize])
+  useLayoutEffect(() => {
+    const a = anchor.current
+    if (!a) return
+    anchor.current = null
+    let top = offset
+    for (const r of rows) {
+      if (r.kind === 'photos' && r.cells.some((c) => c.index === a.index)) {
+        window.scrollTo({ top: Math.max(0, top + r.h / 2 - a.clientY), behavior: 'instant' })
+        return
+      }
+      top += r.h
+    }
+  }, [rows, offset])
+
+  // ---- date for any scroll position (fast-scroll bubble)
+  const marks = useMemo(() => {
+    const out: { top: number; label: string }[] = []
+    if (sort !== 'taken') return out
+    let top = offset
+    let last = ''
+    for (const r of rows) {
+      if (r.kind === 'photos') {
+        const ts = r.cells[0].item.taken_at
+        const label = ts ? new Date(ts * 1000).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : ''
+        if (label !== last) out.push({ top, label })
+        last = label
+      }
+      top += r.h
+    }
+    return out
+  }, [rows, offset, sort])
 
   const vItems = virt.getVirtualItems()
   const lastIndex = vItems.length ? vItems[vItems.length - 1].index : 0
@@ -277,8 +365,9 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
             })}
           </div>
         )}
-        {q.isFetchingNextPage && <div className="py-6 text-center text-muted text-sm">Loading…</div>}
+        {q.isFetchingNextPage && <div className="py-6 grid place-items-center text-muted"><Loader2 size={20} className="animate-spin" /></div>}
       </div>
+      {items.length > 60 && <Scrubber marks={marks} />}
 
       <AnimatePresence>
         {selecting && <SelectionBar ids={[...selected]} onDone={clearSel} trashMode={trashMode} onChanged={refresh} />}
@@ -309,12 +398,14 @@ const Tile = memo(function Tile({
   const press = useRef<number | null>(null)
   return (
     <div
-      className="relative overflow-hidden bg-elev cursor-pointer select-none group"
+      data-index={index}
+      className="relative overflow-hidden bg-elev cursor-pointer select-none group active:brightness-[0.85] transition-[filter] duration-150"
       style={{ width: w, height: h, flexShrink: 0 }}
       onClick={() => onOpen(index, item.id)}
       onPointerDown={(e) => {
         if (e.pointerType !== 'touch') return
         press.current = window.setTimeout(() => {
+          tick(14)
           onToggle(item.id)
           press.current = null
         }, 450)
@@ -368,3 +459,66 @@ function GridSkeleton() {
 }
 
 export const MotionFade = motion.div
+
+/**
+ * Fast-scroll handle on the right edge (touch devices): appears while scrolling, drag it to fly through
+ * years of photos with a month bubble. Only covers photos already loaded; more load as you reach the end.
+ */
+function Scrubber({ marks }: { marks: { top: number; label: string }[] }) {
+  const [show, setShow] = useState(false)
+  const [drag, setDrag] = useState(false)
+  const [frac, setFrac] = useState(0)
+  const hide = useRef<number>(0)
+  const coarse = useMemo(() => matchMedia('(pointer: coarse)').matches, [])
+  const lastLabel = useRef('')
+  useEffect(() => {
+    if (!coarse) return
+    const on = () => {
+      const max = document.documentElement.scrollHeight - innerHeight
+      if (max < innerHeight * 2) return
+      setFrac(Math.min(1, Math.max(0, scrollY / max)))
+      setShow(true)
+      clearTimeout(hide.current)
+      hide.current = window.setTimeout(() => setShow(false), 1400)
+    }
+    addEventListener('scroll', on, { passive: true })
+    return () => removeEventListener('scroll', on)
+  }, [coarse])
+  if (!coarse) return null
+  const TOP = 64, BOTTOM = 92, THUMB = 44
+  const label = (() => {
+    const y = scrollY + innerHeight * 0.3
+    let l = ''
+    for (const m of marks) { if (m.top <= y) l = m.label; else break }
+    return l
+  })()
+  const move = (clientY: number) => {
+    const track = innerHeight - TOP - BOTTOM - THUMB
+    const f = Math.min(1, Math.max(0, (clientY - TOP - THUMB / 2) / track))
+    window.scrollTo({ top: f * (document.documentElement.scrollHeight - innerHeight), behavior: 'instant' })
+  }
+  if (drag && label && label !== lastLabel.current) { lastLabel.current = label; tick(4) }
+  return (
+    <div
+      className={cn('scrubber md:hidden fixed right-0 z-30 touch-none', show || drag ? 'opacity-100' : 'opacity-0 pointer-events-none')}
+      style={{ top: `calc(env(safe-area-inset-top) + ${TOP}px)`, bottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM}px)`, width: 44 }}
+    >
+      <div
+        className="absolute right-1.5 flex items-center"
+        style={{ top: `calc(${frac} * (100% - ${THUMB}px))`, height: THUMB }}
+        onPointerDown={(e) => { try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) } catch { /* pointer gone */ } setDrag(true); tick() }}
+        onPointerMove={(e) => drag && (clearTimeout(hide.current), move(e.clientY))}
+        onPointerUp={() => { setDrag(false); hide.current = window.setTimeout(() => setShow(false), 1200) }}
+        onPointerCancel={() => setDrag(false)}
+      >
+        {drag && label && (
+          <div className="absolute right-12 whitespace-nowrap glass border border-line shadow-lg rounded-full px-3.5 py-1.5 text-[14px] font-semibold">{label}</div>
+        )}
+        <div className={cn('h-11 w-8 rounded-full glass border border-line shadow-md grid place-items-center transition-transform', drag && 'scale-110')}>
+          <ChevronDown size={14} className="rotate-180 -mb-1 text-muted" />
+          <ChevronDown size={14} className="-mt-1 text-muted" />
+        </div>
+      </div>
+    </div>
+  )
+}

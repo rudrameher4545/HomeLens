@@ -2,7 +2,8 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
-import { createContext, forwardRef, useCallback, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { createContext, forwardRef, useCallback, useContext, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { tick } from '../lib/haptics'
 import { cn } from '../lib/utils'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'glass'
@@ -60,24 +61,58 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 export function Dialog({ open, onOpenChange, title, children, wide }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ y0: number; t0: number; dy: number } | null>(null)
+  // Swipe the sheet's top bar down to dismiss it (phones). Desktop keeps a centred dialog.
+  const onDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' || (e.target as HTMLElement).closest('button')) return
+    drag.current = { y0: e.clientY, t0: performance.now(), dy: 0 }
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) } catch { /* pointer gone */ }
+    if (ref.current) ref.current.style.transition = 'none'
+  }
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d || !ref.current) return
+    d.dy = Math.max(0, e.clientY - d.y0) + Math.min(0, e.clientY - d.y0) * 0.15
+    ref.current.style.setProperty('--drag', `${d.dy}px`)
+  }
+  const onUp = () => {
+    const d = drag.current
+    drag.current = null
+    const el = ref.current
+    if (!d || !el) return
+    const v = d.dy / Math.max(1, performance.now() - d.t0)
+    if (d.dy > 110 || (d.dy > 30 && v > 0.6)) {
+      tick()
+      onOpenChange(false)
+    } else {
+      el.style.transition = 'transform 260ms cubic-bezier(.2,.9,.25,1)'
+      el.style.setProperty('--drag', '0px')
+    }
+  }
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/40 backdrop-blur-sm data-[state=open]:animate-in" />
+        <DialogPrimitive.Overlay className="overlay fixed inset-0 z-[80] bg-black/45 backdrop-blur-[2px]" />
         <DialogPrimitive.Content
+          ref={ref}
+          onCloseAutoFocus={(e) => matchMedia('(pointer: coarse)').matches && e.preventDefault()}
           className={cn(
-            'fixed z-[81] left-1/2 bottom-0 sm:bottom-auto sm:top-1/2 -translate-x-1/2 sm:-translate-y-1/2 w-full max-h-[88vh] overflow-auto rounded-t-3xl sm:rounded-3xl bg-bg border border-line shadow-2xl p-5 pb-safe',
+            'sheet fixed z-[81] bottom-0 sm:bottom-auto w-full max-h-[90dvh] sm:max-h-[85vh] flex flex-col rounded-t-[28px] sm:rounded-3xl bg-bg border border-line shadow-2xl outline-none',
             wide ? 'sm:w-[720px]' : 'sm:w-[440px]',
           )}
         >
-          <div className="flex items-center justify-between mb-4">
-            <DialogPrimitive.Title className="text-lg font-semibold">{title}</DialogPrimitive.Title>
-            <DialogPrimitive.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Close"><X size={18} /></Button>
-            </DialogPrimitive.Close>
+          <div className="shrink-0 touch-none sm:touch-auto px-5 pt-2 sm:pt-5 pb-3 cursor-grab sm:cursor-auto" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+            <div className="sm:hidden mx-auto mb-2.5 h-[5px] w-10 rounded-full bg-fg/20" />
+            <div className="flex items-center justify-between gap-3">
+              <DialogPrimitive.Title className="text-[19px] font-semibold tracking-tight truncate">{title}</DialogPrimitive.Title>
+              <DialogPrimitive.Close asChild>
+                <button className="press h-8 w-8 shrink-0 grid place-items-center rounded-full bg-elev text-muted hover:text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/60" aria-label="Close"><X size={17} strokeWidth={2.4} /></button>
+              </DialogPrimitive.Close>
+            </div>
           </div>
           <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
-          {children}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+env(safe-area-inset-bottom))]">{children}</div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

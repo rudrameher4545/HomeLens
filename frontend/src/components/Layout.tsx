@@ -7,6 +7,8 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { api, setCsrf } from '../lib/api'
 import { cn } from '../lib/utils'
+import { motion } from 'framer-motion'
+import { tick } from '../lib/haptics'
 import { Dialog } from './ui'
 
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; badge?: 'review' | 'unknown' }
@@ -144,6 +146,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { data: stats } = useStatus()
   const [more, setMore] = useState(false)
   const badges = { review: stats?.faces.suggested ?? 0, unknown: stats?.faces.unrecognized ?? 0 }
+  const inMore = !BOTTOM.some((b) => (b.end ? loc.pathname === b.to : loc.pathname.startsWith(b.to)))
   const navItem = (item: Item) => (
     <NavLink
       key={item.to}
@@ -215,33 +218,48 @@ export default function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       <main className={cn('pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0 transition-[padding] duration-300', collapsed ? 'md:pl-[68px]' : 'md:pl-[232px]')}>
-        {children}
+        <div key={loc.pathname} className="page-in">{children}</div>
       </main>
 
       {/* mobile bottom bar */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 glass border-t border-line pb-safe">
-        <div className="grid grid-cols-5 h-[56px]">
-          {BOTTOM.map((item) => {
-            const active = item.end ? loc.pathname === item.to : loc.pathname.startsWith(item.to)
+        <div className="absolute top-0 inset-x-0"><StatusCard compact /></div>
+        <div className="grid grid-cols-5 h-[54px] px-1">
+          {[...BOTTOM, null].map((item) => {
+            const isMore = item === null
+            const active = isMore ? inMore : item.end ? loc.pathname === item.to : loc.pathname.startsWith(item.to)
+            const Icon = isMore ? Menu : item.icon
+            const body = (
+              <>
+                <span className="relative grid place-items-center h-7 w-14">
+                  {active && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-sel" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+                  <Icon size={21} strokeWidth={active ? 2.2 : 1.8} className="relative" />
+                  {isMore && badges.review > 0 && <span className="absolute top-0 right-3 h-2 w-2 rounded-full bg-accent ring-2 ring-bg" />}
+                </span>
+                <span className={cn('text-[10.5px] leading-none', active ? 'font-semibold' : 'font-medium')}>{isMore ? 'More' : item.label}</span>
+              </>
+            )
+            const cls = cn('flex flex-col items-center justify-center gap-1 transition-colors active:opacity-70', active ? 'text-accent' : 'text-muted')
+            if (isMore) return <button key="more" onClick={() => { tick(); setMore(true) }} className={cls} aria-label="More">{body}</button>
             return (
-              <NavLink key={item.to} to={item.to} className={cn('flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium', active ? 'text-accent' : 'text-muted')}>
-                <item.icon size={23} strokeWidth={active ? 2.1 : 1.7} />
-                {item.label}
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={cls}
+                onClick={(e) => {
+                  tick()
+                  // native-app habit: tapping the tab you are on scrolls back to the top
+                  if (loc.pathname === item.to) {
+                    e.preventDefault()
+                    window.scrollTo({ top: 0, behavior: 'smooth' })
+                  }
+                }}
+              >
+                {body}
               </NavLink>
             )
           })}
-          {(() => {
-            const inMore = !BOTTOM.some((b) => (b.end ? loc.pathname === b.to : loc.pathname.startsWith(b.to)))
-            return (
-              <button onClick={() => setMore(true)} className={cn('relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium', inMore ? 'text-accent' : 'text-muted')}>
-                <Menu size={23} strokeWidth={inMore ? 2.1 : 1.7} />
-                More
-                {badges.review > 0 && <span className="absolute top-2 right-[calc(50%-16px)] h-2 w-2 rounded-full bg-accent" />}
-              </button>
-            )
-          })()}
         </div>
-        <StatusCard compact />
       </nav>
       <Dialog open={more} onOpenChange={setMore} title="More">
         <StatusCard inSheet />
@@ -251,8 +269,8 @@ export default function Layout({ children }: { children: ReactNode }) {
               {g.title && <div className="px-1 mb-1 text-[12px] font-semibold uppercase tracking-wider text-faint">{g.title}</div>}
               <div className="rounded-2xl bg-elev border border-line divide-y divide-[var(--line)] overflow-hidden">
                 {g.items.map((item) => (
-                  <Link key={item.to} to={item.to} className="flex items-center gap-3 px-4 h-12 text-[15px] active:bg-sunken">
-                    <item.icon size={19} strokeWidth={1.8} className="text-accent" />
+                  <Link key={item.to} to={item.to} className="flex items-center gap-3 px-4 h-[52px] text-[16px] active:bg-sunken transition-colors">
+                    <span className="h-8 w-8 rounded-[9px] bg-sel grid place-items-center"><item.icon size={17} strokeWidth={2} className="text-accent" /></span>
                     <span className="flex-1">{item.label}</span>
                     {item.badge && <Badge n={badges[item.badge]} strong={item.badge === 'review'} />}
                     <ChevronRight size={16} className="text-faint" />

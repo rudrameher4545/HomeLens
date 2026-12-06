@@ -101,3 +101,36 @@ input[type="range"] { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---- app feel ---------------------------------------------------------- */
+html { touch-action: manipulation; }            /* no double-tap zoom delay on the UI */
+img { -webkit-touch-callout: none; }            /* no iOS "save image" popup on long-press */
+button, nav, [role="tab"], .no-select { -webkit-user-select: none; user-select: none; }
+.press { transition: transform 160ms cubic-bezier(.2,.8,.2,1), opacity 160ms, background-color 160ms; }
+.press:active { transform: scale(0.96); opacity: 0.85; }
+
+/* page enter: quick fade so route changes don't flash */
+/* opacity only: a transform here would break position:fixed children while it runs */
+@keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
+.page-in { animation: page-in 220ms ease-out both; }
+
+/* bottom sheet / dialog */
+@keyframes sheet-up { from { transform: translate(-50%, 100%); } to { transform: translate(-50%, 0); } }
+@keyframes sheet-down { from { transform: translate(-50%, var(--drag, 0px)); } to { transform: translate(-50%, 100%); } }
+@keyframes pop-in { from { opacity: 0; transform: translate(-50%, -48%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes pop-out { from { opacity: 1; transform: translate(-50%, -50%) scale(1); } to { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+.overlay[data-state="open"] { animation: fade-in 220ms ease both; }
+.overlay[data-state="closed"] { animation: fade-out 200ms ease both; }
+.sheet { left: 50%; transform: translate(-50%, var(--drag, 0px)); }
+.sheet[data-state="open"] { animation: sheet-up 340ms cubic-bezier(.2,.9,.25,1) backwards; }
+.sheet[data-state="closed"] { animation: sheet-down 240ms cubic-bezier(.4,0,1,1) both; }
+@media (min-width: 640px) {
+  .sheet { top: 50%; transform: translate(-50%, -50%); }
+  .sheet[data-state="open"] { animation: pop-in 220ms cubic-bezier(.2,.9,.25,1) backwards; }
+  .sheet[data-state="closed"] { animation: pop-out 160ms ease both; }
+}
+
+/* fast-scroll scrubber */
+.scrubber { transition: opacity 300ms ease; }

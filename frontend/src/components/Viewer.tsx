@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AnimatePresence, motion, type PanInfo } from 'framer-motion'
+import { AnimatePresence, motion, useMotionValue, useTransform, type PanInfo } from 'framer-motion'
 import {
   Check, ChevronLeft, ChevronRight, Download, Expand, FolderPlus, Heart, Images, Info, Loader2, Pause, Play,
   RotateCcw, RotateCw, Scan, ScanFace, Trash2, UserRound, X,
@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch'
 import { Link } from 'react-router-dom'
 import { api, faceUrl, originalUrl, thumbUrl, type FaceInfo, type ImageDetail, type ImageItem } from '../lib/api'
+import { tick } from '../lib/haptics'
 import { cn, fmtBytes, fmtDate } from '../lib/utils'
 import PersonPicker from './PersonPicker'
 import { AddToAlbum } from './SelectionBar'
@@ -86,6 +87,11 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
   const [dir, setDir] = useState(0)
   const zoomRef = useRef<ReactZoomPanPinchContentRef>(null)
   const stageRef = useRef<HTMLDivElement>(null)
+  // pull the photo down to close it: the background fades and the photo shrinks as it follows your finger
+  const dragY = useMotionValue(0)
+  const bgOpacity = useTransform(dragY, [0, 320], [1, 0.15])
+  const photoScale = useTransform(dragY, [0, 500], [1, 0.78])
+  const axis = useRef<'x' | 'y' | null>(null)
   const [stage, setStage] = useState({ w: window.innerWidth, h: window.innerHeight })
 
   const detail = useQuery({ queryKey: ['image', item?.id], queryFn: () => api.get<ImageDetail>(`/api/images/${item.id}`), enabled: !!item })
@@ -198,21 +204,30 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
   const box = fit(item.w, item.h, stage.w, stage.h)
 
   function onDragEnd(_: unknown, p: PanInfo) {
+    const was = axis.current
+    axis.current = null
     if (scale > 1.01) return
-    if (p.offset.x < -70 || p.velocity.x < -500) go(1)
-    else if (p.offset.x > 70 || p.velocity.x > 500) go(-1)
-    else if (p.offset.y > 120) onClose()
+    if (was === 'y') {
+      if (p.offset.y > 100 || p.velocity.y > 650) {
+        tick()
+        onClose()
+      } else setChrome(true)
+      return
+    }
+    if (p.offset.x < -60 || p.velocity.x < -450) go(1)
+    else if (p.offset.x > 60 || p.velocity.x > 450) go(-1)
   }
 
   const iconBtn = 'h-10 w-10 grid place-items-center rounded-full text-white/90 hover:bg-white/10 active:scale-95 transition disabled:opacity-30'
   return (
     <motion.div
-      className="fixed inset-0 z-[60] bg-black flex text-white"
+      className="fixed inset-0 z-[60] flex text-white"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.18 }}
+      transition={{ duration: 0.2 }}
     >
+      <motion.div className="absolute inset-0 bg-black" style={{ opacity: bgOpacity }} />
       <div className="relative flex-1 min-w-0">
         {/* top bar */}
         <AnimatePresence>
@@ -246,8 +261,14 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
               transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
               drag={scale <= 1.01}
               dragDirectionLock
+              onDirectionLock={(a) => {
+                axis.current = a
+                if (a === 'y') setChrome(false)
+              }}
               dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
-              dragElastic={0.6}
+              dragElastic={{ left: 0.85, right: 0.85, top: 0.15, bottom: 1 }}
+              dragTransition={{ bounceStiffness: 500, bounceDamping: 40 }}
+              style={{ y: dragY, scale: photoScale }}
               onDragEnd={onDragEnd}
             >
               <TransformWrapper
