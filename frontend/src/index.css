@@ -112,7 +112,7 @@ button, nav, [role="tab"], .no-select { -webkit-user-select: none; user-select: 
 /* page enter: quick fade so route changes don't flash */
 /* opacity only: a transform here would break position:fixed children while it runs */
 @keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
-.page-in { animation: page-in 220ms ease-out both; }
+.page-in { animation: page-in 220ms ease-out backwards; }   /* no fill after it ends: keeps no stacking context, so fixed bars/viewers layer normally */
 
 /* bottom sheet / dialog */
 @keyframes sheet-up { from { transform: translate(-50%, 100%); } to { transform: translate(-50%, 0); } }

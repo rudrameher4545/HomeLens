@@ -7,6 +7,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch'
 import { Link } from 'react-router-dom'
+import { createPortal } from 'react-dom'
 import { api, faceUrl, originalUrl, thumbUrl, type FaceInfo, type ImageDetail, type ImageItem } from '../lib/api'
 import { tick } from '../lib/haptics'
 import { cn, fmtBytes, fmtDate } from '../lib/utils'
@@ -219,7 +220,9 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
   }
 
   const iconBtn = 'h-10 w-10 grid place-items-center rounded-full text-white/90 hover:bg-white/10 active:scale-95 transition disabled:opacity-30'
-  return (
+  // Portal to <body>: the page wrapper (.page-in opacity animation) creates a stacking
+  // context that would otherwise trap the viewer underneath the mobile tab bar.
+  return createPortal(
     <motion.div
       className="fixed inset-0 z-[60] flex text-white"
       initial={{ opacity: 0 }}
@@ -352,7 +355,8 @@ export default function Viewer({ items, index, onIndex, onClose, onNeedMore, tra
       <AddToAlbum open={albumOpen} onOpenChange={setAlbumOpen} ids={[item.id]} onDone={() => setAlbumOpen(false)} />
       <SimilarDialog open={similarOpen} onOpenChange={setSimilarOpen} id={item.id} />
       <SamePersonSheet open={facesOpen} onOpenChange={setFacesOpen} detail={d} loading={detail.isLoading} />
-    </motion.div>
+    </motion.div>,
+    document.body,
   )
 }
 
