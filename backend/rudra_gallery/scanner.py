@@ -20,10 +20,10 @@ from typing import Callable
 
 from sqlalchemy import text
 
-from . import imaging
+from . import imaging, video
 from .config import Config
 from .db import DB
-from .safety import SUPPORTED_EXTS, root_available, validate_image_file
+from .safety import SUPPORTED_EXTS, VIDEO_EXTS, root_available, validate_image_file, validate_video_file
 
 log = logging.getLogger(__name__)
 BATCH = 32
@@ -34,7 +34,7 @@ class ScanAborted(Exception):
 
 
 def iter_image_files(root: Path, excluded: list[str]):
-    """Yield (rel_path, stat) for supported image files under root without following symlinks."""
+    """Yield (rel_path, stat) for supported image and video files under root without following symlinks."""
     excl = [e.strip("/") for e in excluded if e.strip("/")]
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         rel_dir = os.path.relpath(dirpath, root)
@@ -67,14 +67,38 @@ def iter_image_files(root: Path, excluded: list[str]):
 
 def analyse_file(full: Path, cfg: Config, quality: int) -> dict:
     """Hash, read metadata, compute perceptual hash and pre-render thumbnails. Pure w.r.t. the DB."""
+    if full.suffix.lower() in VIDEO_EXTS:
+        return analyse_video(full)
     try:
         validate_image_file(full)
         sha = imaging.file_sha256(full)
         meta = imaging.extract_metadata(full)
         img = imaging.open_image(full, max_side=imaging.THUMB_SIZES["l"])
         ph = imaging.phash(img)
-        return {"ok": True, "sha256": sha, "meta": meta, "phash": ph, "img": img}
+        return {"ok": True, "kind": "image", "sha256": sha, "meta": meta, "phash": ph, "img": img}
     except Exception as e:  # corrupt / unsupported files fail gracefully
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"[:500]}
+
+
+def analyse_video(full: Path) -> dict:
+    """Hash a video, read duration/size/date and grab a poster frame (ffmpeg, else OpenCV, else none)."""
+    try:
+        validate_video_file(full)
+        sha = imaging.file_sha256(full)
+        try:
+            info = video.probe(full)
+        except Exception as e:
+            # unreadable without ffmpeg: still index it (browsers may play it), just without metadata
+            log.info("video probe failed for %s: %s", full, e)
+            info = {"width": None, "height": None, "duration": None, "codec": None, "taken_at": None,
+                    "make": None, "model": None, "exif": {}}
+        img, poster_status = video.poster(full, info["duration"])
+        meta = {"width": info["width"] or (img.width if img else None),
+                "height": info["height"] or (img.height if img else None), "orientation": 1,
+                "taken_at": info["taken_at"], "make": info["make"], "model": info["model"], "exif": info["exif"]}
+        return {"ok": True, "kind": "video", "sha256": sha, "meta": meta, "phash": None, "img": img,
+                "duration": info["duration"], "codec": info["codec"], "poster_status": poster_status}
+    except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"[:500]}
 
 
@@ -160,12 +184,15 @@ def scan_folder(db: DB, cfg: Config, folder_id: int,
                         continue
                     meta = res["meta"]
                     taken = meta["taken_at"] or st.st_mtime
-                    taken_src = "exif" if meta["taken_at"] else "mtime"
+                    is_video = res["kind"] == "video"
+                    taken_src = ("metadata" if is_video else "exif") if meta["taken_at"] else "mtime"
                     moved_from = vanished_by_sha.pop(res["sha256"], None) if kind == "new" else None
                     params = dict(f=folder_id, rel=rel, rd=rel_dir, fn=fn, ext=ext, size=st.st_size,
                                   mt=st.st_mtime_ns, sha=res["sha256"], ph=res["phash"], w=meta["width"],
                                   h=meta["height"], o=meta["orientation"], t=taken, ts=taken_src,
-                                  mk=meta["make"], md=meta["model"], ex=json.dumps(meta["exif"]), now=now)
+                                  mk=meta["make"], md=meta["model"], ex=json.dumps(meta["exif"]), now=now,
+                                  mkind=res["kind"], dur=res.get("duration"), vc=res.get("codec"),
+                                  ps=res.get("poster_status"), fs="skipped" if is_video else "pending")
                     if moved_from is not None:
                         params["id"] = moved_from["id"]
                         c.execute(text("""UPDATE images SET rel_path=:rel, rel_dir=:rd, filename=:fn, ext=:ext,
@@ -181,26 +208,30 @@ def scan_folder(db: DB, cfg: Config, folder_id: int,
                         c.execute(text("""UPDATE images SET size=:size, mtime_ns=:mt, sha256=:sha, phash=:ph,
                             width=:w, height=:h, orientation=:o, taken_at=:t, taken_source=:ts, camera_make=:mk,
                             camera_model=:md, exif_json=:ex, updated_at=:now, missing_since=NULL, status='ok',
-                            error=NULL WHERE id=:id"""), params)
+                            error=NULL, media_kind=:mkind, duration=:dur, video_codec=:vc, poster_status=:ps
+                            WHERE id=:id"""), params)
                         if not same_content:
                             # content changed: old detections are invalid
                             c.execute(text("DELETE FROM faces WHERE image_id=:id"), {"id": prev["id"]})
-                            c.execute(text("""UPDATE images SET face_status='pending', face_model=NULL,
-                                face_count=0, face_attempts=0, face_error=NULL WHERE id=:id"""), {"id": prev["id"]})
+                            c.execute(text("""UPDATE images SET face_status=:fs, face_model=NULL,
+                                face_count=0, face_attempts=0, face_error=NULL WHERE id=:id"""),
+                                      {"id": prev["id"], "fs": params["fs"]})
                         image_id = prev["id"]
                         stats["changed"] += 1
                     else:
                         r = c.execute(text("""INSERT INTO images(folder_id, rel_path, rel_dir, filename, ext, size,
                             mtime_ns, sha256, phash, width, height, orientation, taken_at, taken_source, camera_make,
-                            camera_model, exif_json, added_at, updated_at)
-                            VALUES(:f,:rel,:rd,:fn,:ext,:size,:mt,:sha,:ph,:w,:h,:o,:t,:ts,:mk,:md,:ex,:now,:now)"""),
+                            camera_model, exif_json, added_at, updated_at, media_kind, duration, video_codec,
+                            poster_status, face_status)
+                            VALUES(:f,:rel,:rd,:fn,:ext,:size,:mt,:sha,:ph,:w,:h,:o,:t,:ts,:mk,:md,:ex,:now,:now,
+                                   :mkind,:dur,:vc,:ps,:fs)"""),
                                       params)
                         image_id = r.lastrowid
                         stats["new"] += 1
                     res["image_id"] = image_id
             # pre-render thumbnails for the batch (from the already decoded preview)
             for rel, st, kind, res in rows:
-                if res.get("ok") and res.get("image_id"):
+                if res.get("ok") and res.get("image_id") and res.get("img") is not None:
                     try:
                         _render_all_thumbs(cfg, res["image_id"], st.st_mtime_ns, res["img"], quality)
                     except Exception as e:  # thumbnail failure is non-fatal; rendered lazily later
@@ -227,12 +258,12 @@ def scan_folder(db: DB, cfg: Config, folder_id: int,
 
 def _upsert_error(c, folder_id, rel, rel_dir, fn, ext, st, err, now):
     c.execute(text("""INSERT INTO images(folder_id, rel_path, rel_dir, filename, ext, size, mtime_ns, taken_at,
-        added_at, updated_at, status, error, face_status)
-        VALUES(:f,:rel,:rd,:fn,:ext,:size,:mt,:t,:now,:now,'error',:err,'skipped')
+        added_at, updated_at, status, error, face_status, media_kind)
+        VALUES(:f,:rel,:rd,:fn,:ext,:size,:mt,:t,:now,:now,'error',:err,'skipped',:mkind)
         ON CONFLICT(folder_id, rel_path) DO UPDATE SET size=excluded.size, mtime_ns=excluded.mtime_ns,
         status='error', error=excluded.error, updated_at=excluded.updated_at, missing_since=NULL"""),
               dict(f=folder_id, rel=rel, rd=rel_dir, fn=fn, ext=ext, size=st.st_size, mt=st.st_mtime_ns,
-                   t=st.st_mtime, now=now, err=err))
+                   t=st.st_mtime, now=now, err=err, mkind="video" if ext in VIDEO_EXTS else "image"))
 
 
 def _render_all_thumbs(cfg: Config, image_id: int, mtime_ns: int, img, quality: int) -> None:

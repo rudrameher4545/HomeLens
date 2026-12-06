@@ -42,7 +42,7 @@ export default function SettingsPage() {
   return (
     <div className="pb-20">
       <PageHeader title="Settings" />
-      <div className="px-4 md:px-8 max-w-3xl">
+      <div className="stagger px-4 md:px-8 max-w-3xl">
         <FoldersSection />
         <AndroidSection />
 

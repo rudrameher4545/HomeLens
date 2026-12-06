@@ -205,6 +205,16 @@ MIGRATIONS: list[str] = [
         ip TEXT
     );
     """,
+    # ---- v2: videos (reels) ------------------------------------------------------
+    # Videos live in the images table so favourites, albums, trash, search and the timeline just work.
+    # Existing rows are photos; videos never enter the face pipeline (face_status='skipped').
+    """
+    ALTER TABLE images ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'image';  -- image | video
+    ALTER TABLE images ADD COLUMN duration REAL;                             -- seconds (videos)
+    ALTER TABLE images ADD COLUMN video_codec TEXT;
+    ALTER TABLE images ADD COLUMN poster_status TEXT;                        -- ok | no_ffmpeg | failed (videos)
+    CREATE INDEX ix_images_kind_taken ON images(media_kind, taken_at DESC, id DESC);
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

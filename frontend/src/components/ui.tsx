@@ -167,7 +167,7 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
 
 export function Empty({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-24 px-6 text-muted">
+    <div className="rise flex flex-col items-center justify-center text-center py-24 px-6 text-muted">
       <div className="mb-4 opacity-60">{icon}</div>
       <div className="text-fg text-lg font-semibold mb-1">{title}</div>
       <div className="max-w-sm text-[15px]">{children}</div>

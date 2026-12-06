@@ -45,7 +45,7 @@ export default function PeoplePage() {
           </>
         }
       />
-      <div className="px-4 md:px-8 grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+      <div className="stagger px-4 md:px-8 grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
         <Link to="/unknown" className="flex items-center gap-3 rounded-2xl bg-elev border border-line p-4 hover:bg-sunken transition">
           <span className="h-11 w-11 rounded-full bg-sel text-accent grid place-items-center"><UserRoundSearch size={20} /></span>
           <span className="flex-1">

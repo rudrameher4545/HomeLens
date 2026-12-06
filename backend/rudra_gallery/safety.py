@@ -4,12 +4,24 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-SUPPORTED_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".tif", ".tiff", ".gif", ".bmp"}
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".tif", ".tiff", ".gif", ".bmp"}
+VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
+SUPPORTED_EXTS = IMAGE_EXTS | VIDEO_EXTS
 MIME_BY_EXT = {
     ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
     ".heic": "image/heic", ".heif": "image/heif", ".tif": "image/tiff", ".tiff": "image/tiff",
     ".gif": "image/gif", ".bmp": "image/bmp",
+    ".mp4": "video/mp4", ".m4v": "video/x-m4v", ".mov": "video/quicktime", ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
 }
+# What a <video> element is told it is playing. QuickTime/M4V files are MP4-family containers; labelling them
+# video/mp4 lets Chrome and Android WebView play the (usually H.264/HEVC) streams instead of refusing the type.
+STREAM_MIME_BY_EXT = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm",
+                      ".mkv": "video/webm"}
+
+
+def media_kind(ext: str) -> str:
+    return "video" if ext.lower() in VIDEO_EXTS else "image"
 
 # Directories that must never be configured as a library root.
 _FORBIDDEN_ROOTS = ["/", "/System", "/Library", "/usr", "/bin", "/sbin", "/etc", "/private", "/var",
@@ -46,7 +58,7 @@ _EXT_KIND = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".webp": "webp", ".
 def validate_image_file(path: Path) -> str:
     """Return the sniffed kind; raise if the content does not match a supported image type."""
     ext = path.suffix.lower()
-    if ext not in SUPPORTED_EXTS:
+    if ext not in IMAGE_EXTS:
         raise UnsafePathError(f"unsupported extension {ext}")
     with open(path, "rb") as f:
         header = f.read(32)
@@ -55,6 +67,33 @@ def validate_image_file(path: Path) -> str:
         raise UnsafePathError("file content is not a recognised image")
     # Mislabelled-but-real images (e.g. a PNG saved as .jpg) are common; accept any real image kind,
     # but report it so the decoder picks the right path.
+    return kind
+
+
+_ISO_BOXES = (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot")
+
+
+def sniff_video(header: bytes) -> str | None:
+    """Identify a video container from its magic bytes (ISO-BMFF/QuickTime or Matroska/WebM)."""
+    if header[:4] == b"\x1a\x45\xdf\xa3":
+        return "matroska"
+    if header[4:8] in _ISO_BOXES:
+        if header[4:8] == b"ftyp" and header[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1",
+                                                        b"heim", b"heis", b"avif"):
+            return None  # a HEIF/AVIF still image, not a movie
+        return "isobmff"
+    return None
+
+
+def validate_video_file(path: Path) -> str:
+    """Return the sniffed container; raise if the content is not a supported video."""
+    if path.suffix.lower() not in VIDEO_EXTS:
+        raise UnsafePathError(f"unsupported extension {path.suffix.lower()}")
+    with open(path, "rb") as f:
+        header = f.read(32)
+    kind = sniff_video(header)
+    if kind is None:
+        raise UnsafePathError("file content is not a recognised video")
     return kind
 
 

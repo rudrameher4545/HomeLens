@@ -1,11 +1,11 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, Grid2x2, Heart, LayoutGrid, Loader2, Minus, Plus } from 'lucide-react'
+import { Check, ChevronDown, Grid2x2, Heart, LayoutGrid, Loader2, Minus, Play, Plus } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, qs, thumbUrl, type ImageItem, type Page } from '../lib/api'
 import { tick } from '../lib/haptics'
-import { cn, dayKey, fmtDay } from '../lib/utils'
+import { cn, dayKey, fmtClock, fmtDay } from '../lib/utils'
 import SelectionBar from './SelectionBar'
 import Viewer from './Viewer'
 
@@ -246,20 +246,13 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
     },
     [selecting, toggle],
   )
-  // After closing the viewer, make sure the photo the user ended on is visible in the grid
-  // (they may have swiped far away from the one they opened).
-  const lastViewed = useRef<number | null>(null)
+  // While the viewer is open, keep the photo the user is on visible in the grid underneath
+  // (they may swipe far away from the one they opened), so closing can zoom back into its tile.
   useEffect(() => {
-    if (viewer !== null) {
-      lastViewed.current = viewer
-      return
-    }
-    const i = lastViewed.current
-    lastViewed.current = null
-    if (i === null) return
+    if (viewer === null) return
     let top = offset
     for (const r of rows) {
-      if (r.kind === 'photos' && r.cells.some((c) => c.index === i)) {
+      if (r.kind === 'photos' && r.cells.some((c) => c.index === viewer)) {
         const viewTop = window.scrollY + 64          // below the sticky toolbar
         const viewBottom = window.scrollY + window.innerHeight - 72   // above the mobile tab bar
         if (top < viewTop || top + r.h > viewBottom) window.scrollTo({ top: Math.max(0, top - (window.innerHeight - r.h) / 2), behavior: 'instant' })
@@ -399,6 +392,7 @@ const Tile = memo(function Tile({
   return (
     <div
       data-index={index}
+      data-photo-id={item.id}
       className="relative overflow-hidden bg-elev cursor-pointer select-none group active:brightness-[0.85] transition-[filter] duration-150"
       style={{ width: w, height: h, flexShrink: 0 }}
       onClick={() => onOpen(index, item.id)}
@@ -423,6 +417,11 @@ const Tile = memo(function Tile({
         onLoad={() => setLoaded(true)}
         className={cn('fade h-full w-full object-cover transition-transform duration-200', loaded && 'loaded', selected && 'scale-[0.9] rounded-md')}
       />
+      {item.kind === 'video' && (
+        <span className="absolute right-1.5 top-1.5 flex items-center gap-0.5 rounded-full bg-black/55 pl-1 pr-1.5 h-[18px] text-[11px] font-semibold tabular-nums text-white">
+          <Play size={10} className="fill-white" />{fmtClock(item.duration)}
+        </span>
+      )}
       {item.favorite && !selecting && <Heart size={14} className="absolute left-1.5 bottom-1.5 fill-white text-white drop-shadow" />}
       {(selecting || selected) && (
         <span

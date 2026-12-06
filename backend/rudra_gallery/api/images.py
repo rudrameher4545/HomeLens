@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import random
 import threading
 import time
 from pathlib import Path
@@ -11,11 +12,11 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import imaging
+from .. import imaging, video
 from .. import settings as S
 from ..app import client_ip, get_state
-from ..queries import Filters, count_images, list_images
-from ..safety import MIME_BY_EXT, UnsafePathError, root_available, safe_join
+from ..queries import LIST_COLS, Filters, build_where, count_images, image_summary, list_images
+from ..safety import MIME_BY_EXT, STREAM_MIME_BY_EXT, UnsafePathError, root_available, safe_join
 
 router = APIRouter(prefix="/api")
 _thumb_sem = threading.BoundedSemaphore(3)
@@ -46,6 +47,7 @@ def parse_filters(request: Request) -> Filters:
         ext=[e for e in (q.get("ext") or "").split(",") if e] or None,
         tags=[t for t in (q.get("tags") or "").split(",") if t] or None,
         added_days=num("added_days", int), trashed=q.get("trashed") == "1",
+        kind=q.get("kind") if q.get("kind") in ("image", "video") else None,
     )
 
 
@@ -120,6 +122,8 @@ def image_detail(image_id: int, request: Request):
         "v": f"{r['mtime_ns']}-{r['user_rotation']}", "web_safe": r["ext"] in WEB_SAFE,
         "faces": [{**f, "box": [f["x1"] / w, f["y1"] / h, f["x2"] / w, f["y2"] / h]} for f in faces],
         "albums": albums, "tags": tags,
+        "kind": r["media_kind"], "duration": r["duration"], "video_codec": r["video_codec"],
+        "poster_status": r["poster_status"],
     }
 
 
@@ -128,7 +132,8 @@ def thumb(image_id: int, size: str, request: Request):
     st = get_state(request)
     if size not in imaging.THUMB_SIZES:
         raise HTTPException(400, "size must be s, m or l")
-    r = st.db.one("""SELECT i.id, i.mtime_ns, i.user_rotation, i.rel_path, i.status, fo.path AS root
+    r = st.db.one("""SELECT i.id, i.mtime_ns, i.user_rotation, i.rel_path, i.status, i.media_kind, i.duration,
+                            i.width, i.height, i.poster_status, fo.path AS root
                      FROM images i JOIN folders fo ON fo.id=i.folder_id WHERE i.id=:i""", i=image_id)
     if not r:
         raise HTTPException(404)
@@ -139,6 +144,8 @@ def thumb(image_id: int, size: str, request: Request):
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     dest = imaging.thumb_path(st.cfg.thumbs_dir, image_id, size, ver)
+    if not dest.exists() and r["media_kind"] == "video":
+        return _video_thumb(st, r, dest, px, headers)
     if not dest.exists():
         if r["status"] != "ok":
             raise HTTPException(415, "image could not be decoded")
@@ -162,7 +169,7 @@ def original(image_id: int, request: Request, download: int = 0, display: int = 
         st.db.audit("image.download", str(image_id), ip=client_ip(request))
         return FileResponse(p, media_type=MIME_BY_EXT.get(r["ext"], "application/octet-stream"),
                             filename=r["filename"], headers=headers)
-    if display and r["ext"] not in WEB_SAFE:
+    if display and r["media_kind"] == "image" and r["ext"] not in WEB_SAFE:
         # HEIC/TIFF are not displayable in most browsers: convert to full-resolution JPEG on the fly.
         with _thumb_sem:
             img = imaging.open_image(p)
@@ -170,6 +177,76 @@ def original(image_id: int, request: Request, download: int = 0, display: int = 
             img.save(buf, "JPEG", quality=92)
         return Response(buf.getvalue(), media_type="image/jpeg", headers=headers)
     return FileResponse(p, media_type=MIME_BY_EXT.get(r["ext"], "application/octet-stream"), headers=headers)
+
+
+def _video_thumb(st, r: dict, dest: Path, px: int, headers: dict) -> Response:
+    """Poster thumbnail for a video: grab a frame (cached like photo thumbnails) or a placeholder."""
+    if r["status"] != "ok":
+        raise HTTPException(415, "video could not be read")
+    retry = r["poster_status"] == "ok" or (r["poster_status"] == "no_ffmpeg" and video.ffmpeg_bin())
+    if retry:
+        src = _original_path({**r})
+        with _thumb_sem:
+            if not dest.exists():
+                img, status = video.poster(src, r["duration"])
+                if img is not None:
+                    imaging.render_thumbnail(None, dest, px, 0, S.get(st.db, "thumb_quality"), img=img)
+                if status != r["poster_status"]:
+                    st.db.exec("UPDATE images SET poster_status=:s WHERE id=:i", s=status, i=r["id"])
+        if dest.exists():
+            return FileResponse(dest, media_type="image/webp", headers=headers)
+    # no decodable frame (ffmpeg missing or unreadable codec): a neutral placeholder, never cached
+    buf = io.BytesIO()
+    video.placeholder(r["width"], r["height"]).save(buf, "WEBP", quality=70)
+    return Response(buf.getvalue(), media_type="image/webp", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/images/{image_id}/stream")
+def stream(image_id: int, request: Request):
+    """Play a video in a <video> element. FileResponse answers Range requests (206 Partial Content), so the
+    player can seek and the Android WebView can start playback before the whole file is downloaded."""
+    st = get_state(request)
+    r = _image_row(st, image_id)
+    if r["media_kind"] != "video":
+        raise HTTPException(415, "not a video")
+    p = _original_path(r)
+    return FileResponse(p, media_type=STREAM_MIME_BY_EXT.get(r["ext"], "video/mp4"),
+                        headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/reels")
+def reels(request: Request, cursor: str | None = None, limit: int = Query(12, ge=1, le=100),
+          shuffle: int = 0, seed: int | None = None):
+    """Videos for the Reels feed: newest first (keyset paginated), or shuffled with a stable seed so
+    pages never repeat a video. Accepts the same filters as /api/images (favorite, folder_id, people...)."""
+    st = get_state(request)
+    f = parse_filters(request)
+    f.kind = "video"
+    meta = {"tools": video.tools_status()}
+    if not shuffle:
+        f.sort, f.order = "taken", "desc"
+        try:
+            res = list_images(st.db, f, cursor, limit)
+        except (ValueError, json.JSONDecodeError):
+            raise HTTPException(400, "invalid cursor")
+        if not cursor:
+            res["total"] = count_images(st.db, f)
+        return {**res, **meta}
+    seed = seed if seed is not None else random.randrange(1 << 30)
+    where, params = build_where(f)
+    ids = [x["id"] for x in st.db.all(f"SELECT i.id FROM images i WHERE {' AND '.join(where)} ORDER BY i.id", **params)]
+    random.Random(seed).shuffle(ids)
+    if cursor and not cursor.isdigit():
+        raise HTTPException(400, "invalid cursor")
+    off = int(cursor or 0)
+    page = ids[off:off + limit]
+    got = {x["id"]: x for x in st.db.all(f"SELECT {LIST_COLS} FROM images i WHERE i.id IN ({','.join(map(str, page)) or 'NULL'})")}
+    items = [image_summary(got[i]) for i in page if i in got]
+    nxt = str(off + limit) if off + limit < len(ids) else None
+    out = {"items": items, "next_cursor": nxt, "seed": seed, **meta}
+    if not cursor:
+        out["total"] = len(ids)
+    return out
 
 
 class IdsIn(BaseModel):
@@ -224,6 +301,8 @@ def rotate(image_id: int, body: RotateIn, request: Request):
     if body.degrees % 90:
         raise HTTPException(400, "rotation must be a multiple of 90")
     r = _image_row(st, image_id)
+    if r["media_kind"] != "image":
+        raise HTTPException(400, "videos cannot be rotated")
     new = (r["user_rotation"] + body.degrees) % 360
     st.db.exec("UPDATE images SET user_rotation=:r WHERE id=:i", r=new, i=image_id)
     return {"rotation": new, "v": f"{r['mtime_ns']}-{new}"}

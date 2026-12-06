@@ -52,3 +52,13 @@ export function fmtDuration(s: number | null | undefined) {
 export function plural(n: number, word: string, pl?: string) {
   return `${n.toLocaleString()} ${n === 1 ? word : pl ?? word + 's'}`
 }
+
+/** Video length as m:ss (or h:mm:ss). */
+export function fmtClock(s: number | null | undefined) {
+  if (s == null || !isFinite(s)) return '0:00'
+  const t = Math.max(0, Math.round(s))
+  const h = Math.floor(t / 3600)
+  const m = Math.floor((t % 3600) / 60)
+  const sec = String(t % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from .. import cert as certmod
-from .. import imaging, netinfo
+from .. import imaging, netinfo, video
 from .. import settings as S
 from ..app import client_ip, get_state
 from ..db import backup_sqlite, restore_sqlite
@@ -38,9 +38,11 @@ def stats(request: Request):
     st = get_state(request)
     db = st.db
     vis = "status='ok' AND trashed_at IS NULL AND missing_since IS NULL"
+    # face-indexing progress is about photos; videos are counted separately
     img = db.one(f"""SELECT COUNT(*) AS total,
         SUM(face_status='done') AS indexed, SUM(face_status='pending') AS pending,
-        SUM(face_status='failed') AS failed FROM images WHERE {vis}""")
+        SUM(face_status='failed') AS failed FROM images WHERE {vis} AND media_kind='image'""")
+    videos = db.scalar(f"SELECT COUNT(*) FROM images WHERE {vis} AND media_kind='video'")
     errors = db.scalar("SELECT COUNT(*) FROM images WHERE status='error' AND missing_since IS NULL")
     missing = db.scalar("SELECT COUNT(*) FROM images WHERE missing_since IS NOT NULL")
     trashed = db.scalar("SELECT COUNT(*) FROM images WHERE trashed_at IS NOT NULL")
@@ -72,6 +74,7 @@ def stats(request: Request):
                   "suggested": faces["suggested"] or 0,
                   "unrecognized": (faces["total"] or 0) - (faces["recognized"] or 0)},
         "people": people, "favorites": favorites, "albums": albums,
+        "videos": videos or 0, "video_tools": video.tools_status(),
         "speed_ips": round(speed, 2), "eta_s": round(pending / speed) if speed > 0 else None,
         "system": {"cpu_percent": psutil.cpu_percent(interval=None), "mem_percent": vm.percent,
                    "mem_used": vm.total - vm.available, "mem_total": vm.total,
@@ -109,7 +112,7 @@ def job_action(body: JobAction, request: Request):
         w.enqueue("scan")
     elif a == "reprocess_failed":
         db.exec("UPDATE images SET mtime_ns=-1 WHERE status='error'")
-        db.exec("UPDATE images SET face_status='pending', face_attempts=0, face_error=NULL WHERE face_status='failed'")
+        db.exec("UPDATE images SET face_status='pending', face_attempts=0, face_error=NULL WHERE face_status='failed' AND media_kind='image'")
         w.enqueue("scan")
     elif a == "rebuild_clusters":
         w.enqueue("cluster")
@@ -349,7 +352,7 @@ def purge_faces(body: PurgeIn, request: Request):
         from sqlalchemy import text
         c.execute(text("DELETE FROM faces"))
         c.execute(text("DELETE FROM people"))
-        c.execute(text("UPDATE images SET face_status='pending', face_model=NULL, face_count=0, face_attempts=0 WHERE status='ok'"))
+        c.execute(text("UPDATE images SET face_status='pending', face_model=NULL, face_count=0, face_attempts=0 WHERE status='ok' AND media_kind='image'"))
         st.db.set_setting("calibration", None, conn=c)
         st.db.audit("privacy.purge_faces", ip=client_ip(request), conn=c)
     shutil.rmtree(st.cfg.thumbs_dir / "faces", ignore_errors=True)

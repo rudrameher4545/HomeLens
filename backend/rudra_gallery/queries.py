@@ -50,6 +50,7 @@ class Filters:
     added_days: int | None = None
     trashed: bool = False
     ids: list[int] | None = None
+    kind: str | None = None  # image | video
 
 
 def encode_cursor(v, i) -> str:
@@ -135,6 +136,9 @@ def build_where(f: Filters) -> tuple[list[str], dict]:
     if f.added_days:
         w.append("i.added_at >= :ad")
         p["ad"] = time.time() - f.added_days * 86400
+    if f.kind in ("image", "video"):
+        w.append("i.media_kind=:kind")
+        p["kind"] = f.kind
     if f.ids is not None:
         w.append(f"i.id IN ({','.join(str(int(x)) for x in f.ids) or 'NULL'})")
     return w, p
@@ -145,7 +149,7 @@ def _like_escape(s: str) -> str:
 
 
 LIST_COLS = """i.id, i.width, i.height, i.taken_at, i.added_at, i.filename, i.size, i.mtime_ns, i.user_rotation,
-               i.face_count, i.ext, i.folder_id,
+               i.face_count, i.ext, i.folder_id, i.media_kind, i.duration,
                EXISTS (SELECT 1 FROM favorites fv WHERE fv.image_id=i.id) AS favorite"""
 
 
@@ -184,4 +188,5 @@ def image_summary(r: dict) -> dict:
         "id": r["id"], "w": w, "h": h, "taken_at": r["taken_at"], "added_at": r["added_at"],
         "filename": r["filename"], "size": r["size"], "favorite": bool(r["favorite"]),
         "faces": r["face_count"], "v": f"{r['mtime_ns']}-{r['user_rotation']}", "ext": r["ext"],
+        "kind": r.get("media_kind") or "image", "duration": r.get("duration"),
     }

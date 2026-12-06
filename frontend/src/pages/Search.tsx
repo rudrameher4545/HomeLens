@@ -100,7 +100,7 @@ export default function SearchPage() {
         </div>
       )}
       {showFilters && (
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-2 mt-4">
+        <div className="stagger grid grid-cols-2 md:grid-cols-6 gap-2 mt-4">
           <label className="text-[12px] text-muted">From<input type="date" className={cn(sel, 'w-full mt-1')} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label className="text-[12px] text-muted">To<input type="date" className={cn(sel, 'w-full mt-1')} value={to} onChange={(e) => setTo(e.target.value)} /></label>
           <label className="text-[12px] text-muted">Album

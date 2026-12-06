@@ -93,7 +93,7 @@ body {
 }
 @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
 
-img.fade { opacity: 0; transition: opacity 220ms ease; }
+img.fade { opacity: 0; transition: opacity 260ms ease, transform 220ms cubic-bezier(.2,.8,.2,1), border-radius 220ms; }
 img.fade.loaded { opacity: 1; }
 
 input[type="range"] { accent-color: var(--accent); }
@@ -134,3 +134,29 @@ button, nav, [role="tab"], .no-select { -webkit-user-select: none; user-select: 
 
 /* fast-scroll scrubber */
 .scrubber { transition: opacity 300ms ease; }
+
+/* ---- entrances ---------------------------------------------------------- */
+/* .rise: one element floats up into place. .stagger: its children do, one after another.
+   Both use `backwards` fill so no transform is left behind once they finish
+   (a lingering transform would turn the element into a containing block for fixed children). */
+@keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+.rise { animation: rise 420ms cubic-bezier(.2,.8,.2,1) backwards; }
+.stagger > * { animation: rise 420ms cubic-bezier(.2,.8,.2,1) backwards; animation-delay: 360ms; }
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: 30ms; }
+.stagger > *:nth-child(3) { animation-delay: 60ms; }
+.stagger > *:nth-child(4) { animation-delay: 90ms; }
+.stagger > *:nth-child(5) { animation-delay: 120ms; }
+.stagger > *:nth-child(6) { animation-delay: 150ms; }
+.stagger > *:nth-child(7) { animation-delay: 180ms; }
+.stagger > *:nth-child(8) { animation-delay: 210ms; }
+.stagger > *:nth-child(9) { animation-delay: 240ms; }
+.stagger > *:nth-child(10) { animation-delay: 270ms; }
+.stagger > *:nth-child(11) { animation-delay: 300ms; }
+.stagger > *:nth-child(12) { animation-delay: 330ms; }
+
+/* cards lift a little under the pointer (desktop) */
+@media (hover: hover) {
+  .lift { transition: transform 260ms cubic-bezier(.2,.8,.2,1), box-shadow 260ms; }
+  .lift:hover { transform: translateY(-2px); box-shadow: 0 10px 30px -12px rgba(0,0,0,.25); }
+}

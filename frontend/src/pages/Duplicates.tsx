@@ -46,7 +46,7 @@ export default function DuplicatesPage() {
         <p className="text-[13px] text-muted mb-6 max-w-2xl">“Trash” only hides copies inside the app — files on disk are never deleted automatically. The crown marks the copy that will be kept; tap another to change it.</p>
         {q.isLoading && <Skeleton className="h-40" />}
         {q.data && groups.length === 0 && <Empty icon={<Copy size={44} />} title="No duplicates found" />}
-        <div className="space-y-6">
+        <div className="stagger space-y-6">
           {groups.map((g, gi) => (
             <div key={gi} className="rounded-2xl bg-elev border border-line p-3">
               <div className="flex gap-3 overflow-x-auto no-scrollbar">

@@ -73,7 +73,9 @@ class GuardMiddleware(BaseHTTPMiddleware):
             Activity.last_request = time.time()
             # image bytes (thumbnails / face crops) are cheap, cached and requested in bursts while
             # scrolling; they are authenticated but not rate limited. Login has its own strict limiter.
-            is_media = request.method == "GET" and (path.endswith("/crop") or "/thumb/" in path)
+            # video streams issue many small Range requests while seeking: same treatment.
+            is_media = request.method == "GET" and (path.endswith("/crop") or path.endswith("/stream")
+                                                    or "/thumb/" in path)
             if not is_media and not st.api_limiter.allow(ip):
                 return JSONResponse({"detail": "rate limited"}, status_code=429)
             # 3. Origin check for state-changing requests

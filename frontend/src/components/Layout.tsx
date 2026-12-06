@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Album, ChevronRight, Copy, Folder, Heart, Images, LayoutDashboard, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ScanFace,
+  Album, ChevronRight, Clapperboard, Copy, Folder, Heart, Images, LayoutDashboard, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ScanFace,
   Search, Settings, Sparkles, Trash2, UserRoundSearch, Users, type LucideIcon,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
@@ -16,6 +16,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
   {
     items: [
       { to: '/', label: 'Photos', icon: Images, end: true },
+      { to: '/reels', label: 'Reels', icon: Clapperboard },
       { to: '/favorites', label: 'Favorites', icon: Heart },
       { to: '/recent', label: 'Recently Added', icon: Sparkles },
       { to: '/search', label: 'Search', icon: Search },
@@ -157,14 +158,19 @@ export default function Layout({ children }: { children: ReactNode }) {
         cn(
           'relative flex items-center gap-3 rounded-[10px] h-9 text-[14px] transition-colors',
           collapsed ? 'justify-center' : 'px-2.5',
-          isActive ? 'bg-sel text-accent font-medium' : 'text-fg/85 hover:bg-elev',
+          isActive ? 'text-accent font-medium' : 'text-fg/85 hover:bg-elev',
         )
       }
     >
-      <item.icon size={18} strokeWidth={1.8} />
-      {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+      {({ isActive }) => (
+        <>
+      {isActive && <motion.span layoutId="side-pill" className="absolute inset-0 rounded-[10px] bg-sel" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+      <item.icon size={18} strokeWidth={1.8} className="relative" />
+      {!collapsed && <span className="relative flex-1 truncate">{item.label}</span>}
       {!collapsed && item.badge && <Badge n={badges[item.badge]} strong={item.badge === 'review'} />}
       {collapsed && item.badge === 'review' && badges.review > 0 && <span className="absolute top-1.5 right-2.5 h-2 w-2 rounded-full bg-accent" />}
+        </>
+      )}
     </NavLink>
   )
 
@@ -233,7 +239,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               <>
                 <span className="relative grid place-items-center h-7 w-14">
                   {active && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-sel" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
-                  <Icon size={21} strokeWidth={active ? 2.2 : 1.8} className="relative" />
+                  <motion.span key={active ? 'on' : 'off'} className="relative grid" initial={active ? { scale: 0.7, y: 2 } : false} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 700, damping: 17 }}><Icon size={21} strokeWidth={active ? 2.2 : 1.8} /></motion.span>
                   {isMore && badges.review > 0 && <span className="absolute top-0 right-3 h-2 w-2 rounded-full bg-accent ring-2 ring-bg" />}
                 </span>
                 <span className={cn('text-[10.5px] leading-none', active ? 'font-semibold' : 'font-medium')}>{isMore ? 'More' : item.label}</span>
@@ -267,7 +273,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           {[...GROUPS.map((g) => ({ title: g.title, items: g.items.filter((i) => !BOTTOM.some((b) => b.to === i.to)) })), { title: 'App', items: FOOTER }].map((g, i) => (
             <div key={i}>
               {g.title && <div className="px-1 mb-1 text-[12px] font-semibold uppercase tracking-wider text-faint">{g.title}</div>}
-              <div className="rounded-2xl bg-elev border border-line divide-y divide-[var(--line)] overflow-hidden">
+              <div className="rise rounded-2xl bg-elev border border-line divide-y divide-[var(--line)] overflow-hidden" style={{ animationDelay: `${60 + i * 50}ms` }}>
                 {g.items.map((item) => (
                   <Link key={item.to} to={item.to} className="flex items-center gap-3 px-4 h-[52px] text-[16px] active:bg-sunken transition-colors">
                     <span className="h-8 w-8 rounded-[9px] bg-sel grid place-items-center"><item.icon size={17} strokeWidth={2} className="text-accent" /></span>

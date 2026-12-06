@@ -37,7 +37,7 @@ export default function UnknownPage() {
         {d && d.clusters.length > 0 && (
           <>
             <h2 className="font-semibold text-[17px] mb-3">Groups</h2>
-            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 gap-x-4 gap-y-5 mb-10">
+            <div className="stagger grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 gap-x-4 gap-y-5 mb-10">
               {d.clusters.map((c) => (
                 <button key={c.cluster_id} onClick={() => setCluster(c.cluster_id)} className="flex flex-col items-center">
                   <img src={faceUrl(c.cover)} className="aspect-square w-full rounded-full object-cover bg-elev hover:scale-105 transition" alt="" loading="lazy" />

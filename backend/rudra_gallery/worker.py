@@ -152,7 +152,7 @@ class Worker:
             # derived follow-up work
             pending = self.db.scalar(
                 """SELECT COUNT(*) FROM images i JOIN folders fo ON fo.id=i.folder_id WHERE i.face_status='pending'
-                   AND i.status='ok' AND i.trashed_at IS NULL AND i.missing_since IS NULL AND fo.status='online'""")
+                   AND i.status='ok' AND i.media_kind='image' AND i.trashed_at IS NULL AND i.missing_since IS NULL AND fo.status='online'""")
             if pending and self.engine_status()["models_present"]:
                 self.enqueue("faces")
                 return self._next_job()
@@ -231,7 +231,7 @@ class Worker:
         engine = self.engine()
         s = S.get_all(self.db)
         base = """FROM images i JOIN folders fo ON fo.id=i.folder_id WHERE i.face_status='pending' AND i.status='ok'
-                  AND i.trashed_at IS NULL AND i.missing_since IS NULL AND fo.status='online'"""
+                  AND i.media_kind='image' AND i.trashed_at IS NULL AND i.missing_since IS NULL AND fo.status='online'"""
         total = self.db.scalar("SELECT COUNT(*) " + base)
         done = failed = 0
         processed = 0

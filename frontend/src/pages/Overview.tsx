@@ -8,6 +8,8 @@ import { cn, fmtBytes, fmtDate, fmtDuration } from '../lib/utils'
 interface Job { id: number; kind: string; status: string; done: number; total: number; failed: number; error: string | null; created_at: number; finished_at: number | null }
 interface Stats {
   images: { total: number; indexed: number; pending: number; failed: number; errors: number; missing: number; trashed: number }
+  videos?: number
+  video_tools?: { ffmpeg: boolean; ffprobe: boolean }
   faces: { total: number; recognized: number; confirmed: number; auto: number; suggested: number; unrecognized: number }
   people: number
   speed_ips: number
@@ -76,18 +78,18 @@ export default function OverviewPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="stagger grid grid-cols-2 md:grid-cols-4 gap-3">
           <Tile label="Photos" value={s.images.total} />
           <Tile label="Indexed" value={s.images.indexed} />
           <Tile label="Remaining" value={s.images.pending} />
           <Tile label="Failed / unreadable" value={s.images.failed + s.images.errors} tone={s.images.failed + s.images.errors ? 'warn' : undefined} />
-          <Tile label="Faces detected" value={s.faces.total} />
+          <Tile label="Videos" value={s.videos ?? 0} hint={s.video_tools && !s.video_tools.ffmpeg ? 'Install ffmpeg for posters' : `${s.faces.total.toLocaleString()} faces detected`} />
           <Tile label="Recognized faces" value={s.faces.recognized} hint={`${s.faces.confirmed} confirmed · ${s.faces.auto} auto`} />
           <Tile label="Unrecognized faces" value={s.faces.unrecognized} hint={`${s.faces.suggested} suggested`} />
           <Tile label="Named people" value={s.people} />
         </div>
 
-        <div className="grid md:grid-cols-2 gap-3">
+        <div className="stagger grid md:grid-cols-2 gap-3">
           <Card title="System" icon={<Cpu size={16} />}>
             <Meter label="CPU" pct={s.system.cpu_percent} text={`${s.system.cpu_percent.toFixed(0)}%`} />
             <Meter label="Memory" pct={s.system.mem_percent} text={`${fmtBytes(s.system.mem_used)} / ${fmtBytes(s.system.mem_total)}`} />

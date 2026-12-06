@@ -21,10 +21,10 @@ export default function FoldersPage() {
     return (
       <div className="pb-10">
         <PageHeader title="Folders" subtitle="Browse your library exactly as it is organised on disk." />
-        <div className="px-4 md:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="stagger px-4 md:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {folders.isLoading && <Skeleton className="h-20" />}
           {folders.data?.folders.map((f) => (
-            <button key={f.id} onClick={() => setSp({ f: String(f.id) })} className="flex items-center gap-3 rounded-2xl bg-elev border border-line p-4 text-left hover:bg-sunken transition">
+            <button key={f.id} onClick={() => setSp({ f: String(f.id) })} className="lift flex items-center gap-3 rounded-2xl bg-elev border border-line p-4 text-left hover:bg-sunken transition">
               <span className="h-11 w-11 rounded-xl bg-sel text-accent grid place-items-center">{f.path.startsWith('/Volumes/') ? <HardDrive size={20} /> : <FolderIcon size={20} />}</span>
               <span className="flex-1 min-w-0">
                 <span className="block font-medium truncate">{f.label}</span>

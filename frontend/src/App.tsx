@@ -20,6 +20,7 @@ const ReviewPage = lazy(() => import('./pages/Review'))
 const SearchPage = lazy(() => import('./pages/Search'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 const OverviewPage = lazy(() => import('./pages/Overview'))
+const ReelsPage = lazy(() => import('./pages/Reels'))
 
 interface AuthStatus {
   setup_required: boolean
@@ -53,6 +54,7 @@ function Shell() {
         <Routes location={location}>
           <Route path="/" element={<PhotosPage />} />
           <Route path="/overview" element={<OverviewPage />} />
+          <Route path="/reels" element={<ReelsPage />} />
           <Route path="/favorites" element={<PhotosPage mode="favorites" />} />
           <Route path="/recent" element={<PhotosPage mode="recent" />} />
           <Route path="/trash" element={<PhotosPage mode="trash" />} />

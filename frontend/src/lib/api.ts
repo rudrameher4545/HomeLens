@@ -66,6 +66,7 @@ export function qs(params: Record<string, string | number | boolean | undefined 
 export const thumbUrl = (id: number, size: 's' | 'm' | 'l', v?: string) =>
   `/api/images/${id}/thumb/${size}${v ? `?v=${encodeURIComponent(v)}` : ''}`
 export const faceUrl = (id: number) => `/api/faces/${id}/crop`
+export const streamUrl = (id: number) => `/api/images/${id}/stream`
 export const originalUrl = (id: number, opts: { download?: boolean; display?: boolean } = {}) =>
   `/api/images/${id}/original${qs({ download: opts.download, display: opts.display })}`
 
@@ -82,6 +83,8 @@ export interface ImageItem {
   faces: number
   v: string
   ext: string
+  kind?: 'image' | 'video'
+  duration?: number | null
   distance?: number
 }
 export interface Page {
@@ -130,6 +133,10 @@ export interface ImageDetail {
   faces: FaceInfo[]
   albums: { id: number; name: string }[]
   tags: string[]
+  kind?: 'image' | 'video'
+  duration?: number | null
+  video_codec?: string | null
+  poster_status?: 'ok' | 'no_ffmpeg' | 'failed' | null
 }
 export interface Person {
   id: number

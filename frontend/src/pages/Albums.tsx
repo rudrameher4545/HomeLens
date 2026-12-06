@@ -39,7 +39,7 @@ export default function AlbumsPage() {
         ) : q.data?.albums.length === 0 ? (
           <Empty icon={<AlbumIcon size={44} />} title="No albums yet">Create an album, or select photos and choose “Album”.</Empty>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-6">
+          <div className="stagger grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-6">
             {q.data?.albums.map((a) => (
               <Link key={a.id} to={`/albums/${a.id}`} className="group">
                 <div className="aspect-square rounded-2xl overflow-hidden bg-elev">

@@ -70,9 +70,34 @@ def _make_session(path: Path, providers: list[str], threads: int) -> ort.Inferen
     return ort.InferenceSession(str(path), sess_options=so, providers=providers)
 
 
+class _Model:
+    """ONNX session that falls back to CPU for good if the accelerator (CoreML) fails on an input.
+
+    CoreML compiles static shapes; some inputs (e.g. a different face-batch size) make it throw
+    "GetStaticOutputShape" errors. Those images used to be marked failed - now they run on CPU.
+    """
+
+    def __init__(self, path: Path, providers: list[str], threads: int):
+        self.path, self.threads = path, threads
+        self.session = _make_session(path, providers, threads)
+        self.accelerated = providers[0] != "CPUExecutionProvider"
+
+    def run(self, names, feeds):
+        try:
+            return self.session.run(names, feeds)
+        except Exception:
+            if not self.accelerated:
+                raise
+            log.warning("accelerated inference failed for %s; switching this model to CPU", self.path.name, exc_info=True)
+            self.session = _make_session(self.path, ["CPUExecutionProvider"], self.threads)
+            self.accelerated = False
+            return self.session.run(names, feeds)
+
+
 class SCRFD:
     def __init__(self, path: Path, providers: list[str], threads: int = 4):
-        self.session = _make_session(path, providers, threads)
+        self.model = _Model(path, providers, threads)
+        self.session = self.model.session
         self.input_name = self.session.get_inputs()[0].name
         self.output_names = [o.name for o in self.session.get_outputs()]
         self.strides = [8, 16, 32]
@@ -92,7 +117,7 @@ class SCRFD:
         det_img = np.zeros((input_size, input_size, 3), dtype=np.uint8)
         det_img[:new_h, :new_w, :] = resized
         blob = cv2.dnn.blobFromImage(det_img, 1.0 / 128, (input_size, input_size), (127.5, 127.5, 127.5), swapRB=True)
-        outs = self.session.run(self.output_names, {self.input_name: blob})
+        outs = self.model.run(self.output_names, {self.input_name: blob})
         scores_l, boxes_l, kps_l = [], [], []
         fmc = len(self.strides)
         for idx, stride in enumerate(self.strides):
@@ -134,7 +159,8 @@ class SCRFD:
 
 class ArcFace:
     def __init__(self, path: Path, providers: list[str], threads: int = 4):
-        self.session = _make_session(path, providers, threads)
+        self.model = _Model(path, providers, threads)
+        self.session = self.model.session
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self.session.get_outputs()[0].name
 
@@ -142,7 +168,12 @@ class ArcFace:
         if not aligned:
             return np.zeros((0, EMBED_DIM), np.float32)
         blob = cv2.dnn.blobFromImages(aligned, 1.0 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True)
-        out = self.session.run([self.output_name], {self.input_name: blob})[0].astype(np.float32)
+        if self.model.accelerated:
+            # CoreML handles a fixed batch of 1 reliably; variable batch sizes are what crashed it
+            out = np.vstack([self.model.run([self.output_name], {self.input_name: blob[i:i + 1]})[0]
+                             for i in range(len(blob))]).astype(np.float32)
+        else:
+            out = self.model.run([self.output_name], {self.input_name: blob})[0].astype(np.float32)
         out /= np.linalg.norm(out, axis=1, keepdims=True) + 1e-12
         return out
 
