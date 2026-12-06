@@ -233,6 +233,30 @@ def ca_cert(request: Request):
     return FileResponse(p, media_type="application/x-x509-ca-cert", filename="RudraGalleryAI-rootCA.pem")
 
 
+def _apk(st) -> Path:
+    return st.cfg.data_dir / "android" / "RudraGallery.apk"
+
+
+@router.get("/system/android")
+def android_app(request: Request):
+    """Whether an Android app has been built on this Mac (android/build_apk.sh)."""
+    p = _apk(get_state(request))
+    if not p.exists():
+        return {"available": False}
+    s = p.stat()
+    return {"available": True, "size": s.st_size, "built_at": int(s.st_mtime)}
+
+
+@router.get("/system/android/RudraGallery.apk")
+def android_apk(request: Request):
+    st = get_state(request)
+    p = _apk(st)
+    if not p.exists():
+        raise HTTPException(404, "The Android app has not been built yet. Run android/build_apk.sh on the Mac.")
+    st.db.audit("android.download", None, ip=client_ip(request))
+    return FileResponse(p, media_type="application/vnd.android.package-archive", filename="RudraGallery.apk")
+
+
 # ---------------------------------------------------------------- backup / restore
 @router.get("/system/backups")
 def backups(request: Request):

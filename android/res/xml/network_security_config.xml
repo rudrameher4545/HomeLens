@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS only. Trusts the normal system CAs plus the gallery's own local CA (public certificate only,
+     copied in at build time from this Mac). Nothing is ever trusted without a valid chain. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/gallery_ca" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

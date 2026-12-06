@@ -314,3 +314,21 @@ def test_folder_picker(client, app_env, tmp_path):
         assert phone.get("/api/fs/browse", params={"path": str(root)}).status_code == 403
     with make_client(app) as anon:
         assert anon.get("/api/fs/browse", params={"path": str(root)}).status_code == 401
+
+
+def test_android_app_download(client, app_env):
+    """Settings offers the APK built on the Mac; signed-in users only."""
+    app, cfg = app_env
+    assert client.get("/api/system/android").json() == {"available": False}
+    assert client.get("/api/system/android/RudraGallery.apk").status_code == 404
+    apk = cfg.data_dir / "android" / "RudraGallery.apk"
+    apk.parent.mkdir(parents=True, exist_ok=True)
+    apk.write_bytes(b"PK\x03\x04fake-apk")
+    info = client.get("/api/system/android").json()
+    assert info["available"] and info["size"] == 12
+    r = client.get("/api/system/android/RudraGallery.apk")
+    assert r.status_code == 200 and r.content == b"PK\x03\x04fake-apk"
+    assert r.headers["content-type"] == "application/vnd.android.package-archive"
+    with make_client(app) as anon:
+        assert anon.get("/api/system/android").status_code == 401
+        assert anon.get("/api/system/android/RudraGallery.apk").status_code == 401

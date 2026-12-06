@@ -85,6 +85,19 @@ LAN access is **off by default** and requires HTTPS, so private photos never cro
 - No port forwarding, UPnP or tunnels are used; the app rejects requests from non-private IP addresses and unknown Host
   headers.
 
+## Android app
+
+`./android/build_apk.sh` builds a small native Android app (about 25 KB, Android 10+) with the Android SDK on
+this Mac; Gradle is not needed. The app opens the gallery full-screen, handles the phone's Back button, and saves
+"Download original" into *Pictures/Rudra Gallery*. It trusts the gallery's own local CA (public certificate only,
+copied in at build time) and refuses any other certificate. Photos are never stored in the app.
+
+- Get it on the phone: open the gallery in the phone's browser, go to **Settings → Android app → Get app**, then
+  allow the install when Android asks.
+- Rebuild after re-generating the HTTPS certificate. The signing key is kept in
+  `~/Library/Application Support/RudraGalleryAI/android/`. Keep it, because Android only accepts updates signed with the same key.
+- The address the app opens can be changed on its start screen. It appears again whenever the Mac can't be reached.
+
 ## Development
 
 ```bash

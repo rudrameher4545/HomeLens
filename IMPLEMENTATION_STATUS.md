@@ -21,7 +21,7 @@ a phone on the same Wi-Fi, a labelled photo set and other real hardware to finis
 
 | Gate | Status |
 |---|---|
-| Automated tests pass | ✅ 45/45 backend; tsc/build pass; lint 0 errors |
+| Automated tests pass | ✅ 49/49 backend; tsc/build pass; lint 0 errors |
 | Originals never modified or deleted | ✅ tested (byte-identical hashes); physical delete deliberately not implemented |
 | No outbound network at runtime | ✅ audited (model download only at install) |
 | Auth on every private endpoint | ✅ tested |
@@ -38,6 +38,9 @@ a phone on the same Wi-Fi, a labelled photo set and other real hardware to finis
 3. **Real library:** the owner needs to add their photo folders. I did not open any private photo directory.
 
 ## Known limitations
+
+- Android app (`android/`) builds and its signature is verified, but it has **not been run on a phone or emulator yet**
+  (the installed emulator system image is incomplete).
 
 - Semantic (CLIP) search not implemented. RAW formats (CR2/NEF/ARW/DNG) are not decoded.
 - No physical delete or move of originals (by design). Trash is app-level only.

@@ -44,6 +44,7 @@ export default function SettingsPage() {
       <PageHeader title="Settings" />
       <div className="px-4 md:px-8 max-w-3xl">
         <FoldersSection />
+        <AndroidSection />
 
         <Section title="Appearance">
           <Row label="Theme">
@@ -178,6 +179,30 @@ function FoldersSection() {
           <Button variant="danger" onClick={async () => { await api.del(`/api/folders/${removing!.id}`); setRemoving(null); qc.invalidateQueries(); toast('Folder removed') }}>Remove</Button>
         </div>
       </Dialog>
+    </Section>
+  )
+}
+
+/** Download link for the Android app built on the Mac (android/build_apk.sh). Hidden inside the app itself. */
+function AndroidSection() {
+  const inApp = navigator.userAgent.includes('; wv)')
+  const q = useQuery({ queryKey: ['android-app'], queryFn: () => api.get<{ available: boolean; size?: number; built_at?: number }>('/api/system/android'), enabled: !inApp })
+  if (inApp || !q.data) return null
+  const isAndroid = /Android/i.test(navigator.userAgent)
+  return (
+    <Section
+      title="Android app"
+      desc={q.data.available
+        ? 'Opens full-screen like a normal app and trusts only this gallery’s certificate. Android will ask you to allow installing from your browser or Files app, once.'
+        : <>Not built yet. On the Mac run <code className="text-fg">./android/build_apk.sh</code> in the project folder, then come back here.</>}
+    >
+      <Row label="Rudra Gallery for Android" hint={q.data.available ? `${fmtBytes(q.data.size)} · built ${fmtDate(q.data.built_at)}${isAndroid ? '' : ' · open this page on your Android phone'}` : 'Android 10 or newer'}>
+        {q.data.available && (
+          <a href="/api/system/android/RudraGallery.apk" download className="press inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-accent text-accent-fg text-[14px] font-medium">
+            <Download size={15} />Get app
+          </a>
+        )}
+      </Row>
     </Section>
   )
 }
