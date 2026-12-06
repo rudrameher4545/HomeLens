@@ -275,3 +275,42 @@ def test_this_mac_detection(monkeypatch):
     assert not security.is_this_mac("192.168.31.50")
     assert not security.is_this_mac("8.8.8.8")
     assert not security.is_this_mac("") and not security.is_this_mac(None) and not security.is_this_mac("junk")
+
+
+def test_folder_picker(client, app_env, tmp_path):
+    """The picker lists sub-folder names only (no files), counts images, explains why a folder can't be
+    added, and is only available on the Mac itself."""
+    app, _ = app_env
+    root = tmp_path / "pick"
+    (root / "Trip").mkdir(parents=True)
+    (root / ".hidden").mkdir()
+    (root / "Lib.photoslibrary").mkdir()
+    (root / "Trip" / "a.jpg").write_bytes(b"x")
+    (root / "notes.txt").write_text("x")
+    (root / "b.png").write_bytes(b"x")
+    (root / "link").symlink_to(root / "Trip")
+
+    places = client.get("/api/fs/places").json()["places"]
+    assert places[0]["kind"] == "home"
+    assert all(p["path"] != "/Volumes/Recovery" for p in places)
+
+    r = client.get("/api/fs/browse", params={"path": str(root)}).json()
+    assert r["dirs"] == ["Trip"]                    # hidden, packages and symlinks skipped
+    assert r["images_here"] == 1                    # b.png only; files are counted, never listed
+    assert "notes.txt" not in str(r) and "b.png" not in str(r)
+    assert r["blocker"] is None and r["parent"] == str(root.resolve().parent)
+
+    assert client.post("/api/folders", json={"path": str(root / "Trip")}).status_code == 200
+    assert client.get("/api/fs/browse", params={"path": str(root / "Trip")}).json()["blocker"] == "already in your library"
+    assert "overlaps" in client.get("/api/fs/browse", params={"path": str(root)}).json()["blocker"]
+    assert client.get("/api/fs/browse", params={"path": "/"}).json()["blocker"]   # system root refused
+    assert client.get("/api/fs/browse", params={"path": "relative/path"}).status_code == 400
+    assert client.get("/api/fs/browse", params={"path": str(root / "nope")}).status_code == 404
+
+    with make_client(app, ip="192.168.1.77") as phone:
+        r = phone.post("/api/auth/login", json={"password": "correct horse battery"})
+        phone.headers["x-csrf-token"] = r.json()["csrf"]
+        assert phone.get("/api/fs/places").status_code == 403
+        assert phone.get("/api/fs/browse", params={"path": str(root)}).status_code == 403
+    with make_client(app) as anon:
+        assert anon.get("/api/fs/browse", params={"path": str(root)}).status_code == 401

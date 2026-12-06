@@ -1,47 +1,169 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Album, Copy, Folder, Heart, Images, LayoutDashboard, LogOut, PanelLeftClose, PanelLeftOpen, ScanFace, Search,
-  Settings, Sparkles, Trash2, UserRoundSearch, Users,
+  Album, ChevronRight, Copy, Folder, Heart, Images, LayoutDashboard, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ScanFace,
+  Search, Settings, Sparkles, Trash2, UserRoundSearch, Users, type LucideIcon,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { api, setCsrf } from '../lib/api'
 import { cn } from '../lib/utils'
+import { Dialog } from './ui'
 
-const SIDEBAR = [
+type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; badge?: 'review' | 'unknown' }
+const GROUPS: { title?: string; items: Item[] }[] = [
+  {
+    items: [
+      { to: '/', label: 'Photos', icon: Images, end: true },
+      { to: '/favorites', label: 'Favorites', icon: Heart },
+      { to: '/recent', label: 'Recently Added', icon: Sparkles },
+      { to: '/search', label: 'Search', icon: Search },
+    ],
+  },
+  {
+    title: 'People',
+    items: [
+      { to: '/people', label: 'People', icon: Users },
+      { to: '/unknown', label: 'Name Faces', icon: UserRoundSearch, badge: 'unknown' },
+      { to: '/review', label: 'Review Matches', icon: ScanFace, badge: 'review' },
+    ],
+  },
+  {
+    title: 'Library',
+    items: [
+      { to: '/albums', label: 'Albums', icon: Album },
+      { to: '/folders', label: 'Folders', icon: Folder },
+      { to: '/duplicates', label: 'Duplicates', icon: Copy },
+      { to: '/trash', label: 'Trash', icon: Trash2 },
+    ],
+  },
+]
+const FOOTER: Item[] = [
   { to: '/overview', label: 'Overview', icon: LayoutDashboard },
-  { to: '/', label: 'All Photos', icon: Images, end: true },
-  { to: '/people', label: 'People', icon: Users },
-  { to: '/albums', label: 'Albums', icon: Album },
-  { to: '/folders', label: 'Folders', icon: Folder },
-  { to: '/favorites', label: 'Favorites', icon: Heart },
-  { to: '/recent', label: 'Recently Added', icon: Sparkles },
-  { to: '/duplicates', label: 'Duplicates', icon: Copy },
-  { to: '/unknown', label: 'Unrecognized Faces', icon: UserRoundSearch },
-  { to: '/review', label: 'Review Matches', icon: ScanFace },
-  { to: '/trash', label: 'Trash', icon: Trash2 },
-  { to: '/search', label: 'Search', icon: Search },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
-const BOTTOM = [
+const BOTTOM: Item[] = [
   { to: '/', label: 'Photos', icon: Images, end: true },
   { to: '/people', label: 'People', icon: Users },
   { to: '/search', label: 'Search', icon: Search },
   { to: '/albums', label: 'Albums', icon: Album },
-  { to: '/settings', label: 'Settings', icon: Settings },
 ]
+
+interface MiniStats {
+  images: { total: number; indexed: number; pending: number }
+  faces: { suggested: number; unrecognized: number }
+  paused: boolean
+  current_job: number | null
+  speed_ips: number
+  eta_s: number | null
+  folders: { status: string }[]
+}
+
+function useStatus() {
+  return useQuery({
+    queryKey: ['stats'],
+    queryFn: () => api.get<MiniStats>('/api/stats'),
+    refetchInterval: (q) => {
+      const d = q.state.data
+      return d && (d.current_job || (d.images.pending > 0 && !d.paused)) ? 4000 : 30_000
+    },
+  })
+}
+
+function fmtEta(s: number | null) {
+  if (!s) return ''
+  if (s < 90) return 'under 2 min left'
+  if (s < 3600) return `about ${Math.round(s / 60)} min left`
+  return `about ${(s / 3600).toFixed(1)} h left`
+}
+
+/** One-line library status: indexing progress, paused, drive offline, or up to date. */
+function StatusCard({ compact, inSheet }: { compact?: boolean; inSheet?: boolean }) {
+  const { data: d } = useStatus()
+  if (!d) return null
+  const total = d.images.total
+  const done = d.images.indexed
+  const pct = total ? Math.floor((done / total) * 100) : 0
+  const offline = d.folders.filter((f) => f.status !== 'online').length
+  const working = !!d.current_job || (d.images.pending > 0 && !d.paused)
+  let title: string
+  let sub: string
+  let tone = 'text-muted'
+  if (!d.folders.length) {
+    title = 'No folders yet'
+    sub = 'Add one in Settings'
+  } else if (working) {
+    title = d.images.pending > 0 ? `Finding faces · ${pct}%` : 'Scanning folders…'
+    sub = d.images.pending > 0 ? `${d.images.pending.toLocaleString()} photos to go${d.eta_s ? ' · ' + fmtEta(d.eta_s) : ''}` : 'Looking for new photos'
+    tone = 'text-accent'
+  } else if (d.paused && d.images.pending > 0) {
+    title = 'Indexing paused'
+    sub = `${d.images.pending.toLocaleString()} photos waiting`
+    tone = 'text-warn'
+  } else {
+    title = 'Up to date'
+    sub = `${total.toLocaleString()} photos`
+  }
+  if (compact) {
+    return (
+      <div className={cn('h-1 rounded-full bg-line overflow-hidden mx-3', !working && 'opacity-0')} title={title}>
+        <div className="h-full bg-accent transition-[width] duration-700" style={{ width: `${pct}%` }} />
+      </div>
+    )
+  }
+  return (
+    <Link to="/overview" className={cn('block rounded-xl px-3 py-2.5 bg-elev/70 border border-line hover:bg-elev transition-colors', !inSheet && 'mx-2.5 mb-1')}>
+      <div className={cn('text-[13px] font-medium flex items-center gap-1.5', tone)}>
+        {working && <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full rounded-full bg-accent opacity-60 animate-ping" /><span className="relative inline-flex h-2 w-2 rounded-full bg-accent" /></span>}
+        {title}
+      </div>
+      <div className="text-[12px] text-muted truncate">{sub}</div>
+      {working && d.images.pending > 0 && (
+        <div className="h-1 rounded-full bg-line overflow-hidden mt-2">
+          <div className="h-full bg-accent transition-[width] duration-700" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      {offline > 0 && <div className="text-[12px] text-warn mt-1">{offline === 1 ? '1 drive offline' : `${offline} drives offline`}</div>}
+    </Link>
+  )
+}
+
+function Badge({ n, strong }: { n: number; strong?: boolean }) {
+  if (!n) return null
+  return (
+    <span className={cn('text-[11px] rounded-full px-1.5 min-w-5 text-center tabular-nums', strong ? 'bg-accent text-accent-fg' : 'bg-sunken text-muted')}>
+      {n > 999 ? '999+' : n.toLocaleString()}
+    </span>
+  )
+}
 
 export default function Layout({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('rg-sidebar') === '1')
   const qc = useQueryClient()
   const loc = useLocation()
-  const review = useQuery({
-    queryKey: ['review-count'],
-    queryFn: () => api.get<{ faces: unknown[] }>('/api/faces/review?limit=999'),
-    refetchInterval: 30_000,
-  })
-  const pending = review.data?.faces.length ?? 0
+  const { data: stats } = useStatus()
+  const [more, setMore] = useState(false)
+  const badges = { review: stats?.faces.suggested ?? 0, unknown: stats?.faces.unrecognized ?? 0 }
+  const navItem = (item: Item) => (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      end={item.end}
+      title={collapsed ? item.label : undefined}
+      className={({ isActive }) =>
+        cn(
+          'relative flex items-center gap-3 rounded-[10px] h-9 text-[14px] transition-colors',
+          collapsed ? 'justify-center' : 'px-2.5',
+          isActive ? 'bg-sel text-accent font-medium' : 'text-fg/85 hover:bg-elev',
+        )
+      }
+    >
+      <item.icon size={18} strokeWidth={1.8} />
+      {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+      {!collapsed && item.badge && <Badge n={badges[item.badge]} strong={item.badge === 'review'} />}
+      {collapsed && item.badge === 'review' && badges.review > 0 && <span className="absolute top-1.5 right-2.5 h-2 w-2 rounded-full bg-accent" />}
+    </NavLink>
+  )
 
   function toggle() {
     setCollapsed((c) => {
@@ -73,33 +195,23 @@ export default function Layout({ children }: { children: ReactNode }) {
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
         </div>
-        <nav className="flex-1 overflow-y-auto no-scrollbar px-2.5 py-1 space-y-0.5">
-          {SIDEBAR.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              title={collapsed ? item.label : undefined}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-3 rounded-[10px] h-9 text-[14px] transition-colors',
-                  collapsed ? 'justify-center' : 'px-2.5',
-                  isActive ? 'bg-sel text-accent font-medium' : 'text-fg/85 hover:bg-elev',
-                )
-              }
-            >
-              <item.icon size={18} strokeWidth={1.8} />
-              {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-              {!collapsed && item.to === '/review' && pending > 0 && (
-                <span className="text-[11px] bg-accent text-accent-fg rounded-full px-1.5 min-w-5 text-center">{pending > 99 ? '99+' : pending}</span>
-              )}
-            </NavLink>
+        <nav className="flex-1 overflow-y-auto no-scrollbar px-2.5 py-1">
+          {GROUPS.map((g, i) => (
+            <div key={i} className={cn(i > 0 && 'mt-4')}>
+              {g.title && !collapsed && <div className="px-2.5 mb-1 text-[11px] font-semibold uppercase tracking-wider text-faint">{g.title}</div>}
+              {g.title && collapsed && <div className="mx-3 mb-2 border-t border-line" />}
+              <div className="space-y-0.5">{g.items.map(navItem)}</div>
+            </div>
           ))}
         </nav>
-        <button onClick={logout} className={cn('m-2.5 flex items-center gap-3 h-9 rounded-[10px] text-muted hover:text-fg hover:bg-elev text-[14px]', collapsed ? 'justify-center' : 'px-2.5')}>
-          <LogOut size={18} strokeWidth={1.8} />
-          {!collapsed && 'Lock'}
-        </button>
+        {collapsed ? <StatusCard compact /> : <StatusCard />}
+        <div className="px-2.5 pb-2.5 pt-1 space-y-0.5">
+          {FOOTER.map(navItem)}
+          <button onClick={logout} className={cn('w-full flex items-center gap-3 h-9 rounded-[10px] text-muted hover:text-fg hover:bg-elev text-[14px]', collapsed ? 'justify-center' : 'px-2.5')} title={collapsed ? 'Lock' : undefined}>
+            <LogOut size={18} strokeWidth={1.8} />
+            {!collapsed && 'Lock'}
+          </button>
+        </div>
       </aside>
 
       <main className={cn('pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0 transition-[padding] duration-300', collapsed ? 'md:pl-[68px]' : 'md:pl-[232px]')}>
@@ -118,8 +230,42 @@ export default function Layout({ children }: { children: ReactNode }) {
               </NavLink>
             )
           })}
+          {(() => {
+            const inMore = !BOTTOM.some((b) => (b.end ? loc.pathname === b.to : loc.pathname.startsWith(b.to)))
+            return (
+              <button onClick={() => setMore(true)} className={cn('relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium', inMore ? 'text-accent' : 'text-muted')}>
+                <Menu size={23} strokeWidth={inMore ? 2.1 : 1.7} />
+                More
+                {badges.review > 0 && <span className="absolute top-2 right-[calc(50%-16px)] h-2 w-2 rounded-full bg-accent" />}
+              </button>
+            )
+          })()}
         </div>
+        <StatusCard compact />
       </nav>
+      <Dialog open={more} onOpenChange={setMore} title="More">
+        <StatusCard inSheet />
+        <div className="mt-3 space-y-4" onClick={(e) => (e.target as HTMLElement).closest('a') && setMore(false)}>
+          {[...GROUPS.map((g) => ({ title: g.title, items: g.items.filter((i) => !BOTTOM.some((b) => b.to === i.to)) })), { title: 'App', items: FOOTER }].map((g, i) => (
+            <div key={i}>
+              {g.title && <div className="px-1 mb-1 text-[12px] font-semibold uppercase tracking-wider text-faint">{g.title}</div>}
+              <div className="rounded-2xl bg-elev border border-line divide-y divide-[var(--line)] overflow-hidden">
+                {g.items.map((item) => (
+                  <Link key={item.to} to={item.to} className="flex items-center gap-3 px-4 h-12 text-[15px] active:bg-sunken">
+                    <item.icon size={19} strokeWidth={1.8} className="text-accent" />
+                    <span className="flex-1">{item.label}</span>
+                    {item.badge && <Badge n={badges[item.badge]} strong={item.badge === 'review'} />}
+                    <ChevronRight size={16} className="text-faint" />
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ))}
+          <button onClick={logout} className="w-full flex items-center gap-3 px-4 h-12 text-[15px] rounded-2xl bg-elev border border-line text-danger">
+            <LogOut size={19} strokeWidth={1.8} />Lock
+          </button>
+        </div>
+      </Dialog>
     </div>
   )
 }

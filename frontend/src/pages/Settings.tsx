@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, FolderPlus, HardDrive, RefreshCcw, ShieldCheck, Trash2, WifiOff } from 'lucide-react'
 import { useState } from 'react'
+import FolderPicker from '../components/FolderPicker'
 import { Button, Dialog, Input, PageHeader, Row, Section, Switch, useToast } from '../components/ui'
-import { api, ApiError, setCsrf, type Folder } from '../lib/api'
+import { api, setCsrf, type Folder } from '../lib/api'
 import { useTheme, type Theme } from '../lib/theme'
 import { cn, fmtBytes, fmtDate } from '../lib/utils'
 
@@ -132,20 +133,10 @@ function FoldersSection() {
   const qc = useQueryClient()
   const toast = useToast()
   const q = useQuery({ queryKey: ['folders'], queryFn: () => api.get<{ folders: Folder[]; can_edit: boolean }>('/api/folders'), refetchInterval: 5000 })
-  const [path, setPath] = useState('')
   const [excl, setExcl] = useState<Record<number, string>>({})
   const [removing, setRemoving] = useState<Folder | null>(null)
+  const [picking, setPicking] = useState(false)
   const canEdit = q.data?.can_edit
-  async function add() {
-    try {
-      await api.post('/api/folders', { path: path.trim() })
-      setPath('')
-      toast('Folder added — scanning')
-      qc.invalidateQueries()
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Failed', 'err')
-    }
-  }
   return (
     <Section title="Library folders" desc={canEdit ? 'Originals are read in place and never modified. External drives may be unplugged at any time — their photos are kept and resync when reconnected.' : 'Folders can only be added or removed on the Mac itself (open the app in a browser on the Mac).'}>
       {q.data?.folders.map((f) => (
@@ -153,7 +144,8 @@ function FoldersSection() {
           <div className="flex items-center gap-3">
             <HardDrive size={18} className="text-muted shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-[15px] truncate">{f.path}</div>
+              <div className="text-[15px] font-medium truncate">{f.label || f.path}</div>
+              <div className="text-[12px] text-muted truncate" title={f.path}>{f.path}</div>
               <div className="text-[12px] text-muted">
                 {f.image_count.toLocaleString()} photos · <span className={f.status === 'online' ? 'text-ok' : 'text-warn'}>{f.status}</span>
                 {f.last_scan_at && ` · scanned ${fmtDate(f.last_scan_at, { dateStyle: 'short', timeStyle: 'short' })}`}
@@ -172,11 +164,12 @@ function FoldersSection() {
         </div>
       ))}
       {canEdit && (
-        <div className="px-4 py-3 flex gap-2">
-          <Input placeholder="/Users/you/Pictures  or  /Volumes/Samsung T7/Photos" value={path} onChange={(e) => setPath(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && path.trim() && add()} />
-          <Button variant="primary" disabled={!path.trim()} onClick={add}><FolderPlus size={16} />Add</Button>
-        </div>
+        <button onClick={() => setPicking(true)} className="w-full flex items-center gap-3 px-4 py-3 text-accent text-[15px] font-medium hover:bg-bg/60 rounded-b-2xl">
+          <FolderPlus size={18} />Add folder or drive…
+        </button>
       )}
+      {q.data && !q.data.folders.length && !canEdit && <div className="px-4 py-3 text-[14px] text-muted">No folders yet.</div>}
+      <FolderPicker open={picking} onOpenChange={setPicking} />
       <Dialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title="Stop tracking this folder?">
         <p className="text-muted text-[15px] mb-2 break-all">{removing?.path}</p>
         <p className="text-[15px] mb-5">Removes its photos from the app, including detected faces and labels on those photos. <b>Files on disk are not touched.</b></p>

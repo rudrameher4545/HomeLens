@@ -167,7 +167,7 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
       <div className="sticky top-0 z-30 glass border-b border-line pt-safe md:pt-0">
         <div className="flex items-center gap-1.5 px-3 md:px-6 h-12 overflow-x-auto no-scrollbar">
           <div className="text-[13px] text-muted mr-auto whitespace-nowrap pl-1">
-            {total != null ? `${total.toLocaleString()} ${total === 1 ? 'item' : 'items'}` : ' '}
+            {total != null ? `${total.toLocaleString()} ${total === 1 ? 'photo' : 'photos'}` : ' '}
           </div>
           {toolbarExtra}
           <label className="relative">
@@ -191,7 +191,7 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
             </select>
             <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted" />
           </label>
-          <div className="flex items-center rounded-full bg-elev border border-line h-8">
+          <div className="hidden sm:flex items-center rounded-full bg-elev border border-line h-8">
             <button className="px-2 text-muted hover:text-fg" onClick={() => setSize((s) => Math.max(90, s - 40))} aria-label="Smaller"><Minus size={15} /></button>
             <button className="px-2 text-muted hover:text-fg" onClick={() => setSize((s) => Math.min(420, s + 40))} aria-label="Larger"><Plus size={15} /></button>
           </div>
@@ -204,7 +204,7 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
             {mode === 'justified' ? <Grid2x2 size={15} /> : <LayoutGrid size={15} />}
           </button>
           <button
-            className={cn('h-8 px-3 rounded-full text-[13px] font-medium border', selecting ? 'bg-accent text-accent-fg border-transparent' : 'bg-elev border-line')}
+            className={cn('h-8 px-3 shrink-0 rounded-full text-[13px] font-medium border', selecting ? 'bg-accent text-accent-fg border-transparent' : 'bg-elev border-line')}
             onClick={() => (selecting ? clearSel() : setSelecting(true))}
           >
             {selecting ? 'Done' : 'Select'}

@@ -61,6 +61,91 @@ def add_folder(body: FolderIn, request: Request):
     return {"id": fid, "path": str(real)}
 
 
+# ---------------------------------------------------------------- folder picker (Mac only)
+_BROWSE_MAX_DIRS = 500
+_COUNT_MAX_ENTRIES = 5000
+
+
+def _check_addable(real, st) -> str | None:
+    """Why `real` cannot be added as a library root, or None if it can."""
+    from pathlib import Path
+    try:
+        validate_library_root(str(real), st.cfg.data_dir)
+    except UnsafePathError as e:
+        return str(e)
+    for f in st.db.all("SELECT path FROM folders"):
+        fp = Path(f["path"])
+        if real == fp:
+            return "already in your library"
+        if is_within(real, fp) or is_within(fp, real):
+            return f"overlaps a library folder ({fp.name})"
+    return None
+
+
+@router.get("/fs/places")
+def fs_places(request: Request):
+    """Starting points for the folder picker: common home folders and connected drives."""
+    import os
+    from pathlib import Path
+    require_local(request)
+    home = Path.home()
+    places = [{"name": n, "path": str(home / n), "kind": "folder"}
+              for n in ("Pictures", "Desktop", "Documents", "Downloads", "Movies") if (home / n).is_dir()]
+    places.insert(0, {"name": "Home", "path": str(home), "kind": "home"})
+    vols = Path("/Volumes")
+    if vols.is_dir():
+        for v in sorted(vols.iterdir(), key=lambda x: x.name.lower()):
+            if v.name.startswith(".") or v.name.startswith("com.apple") or v.name == "Recovery":
+                continue
+            if v.is_symlink() or not os.path.ismount(v):   # skip the boot-volume alias
+                continue
+            places.append({"name": v.name, "path": str(v), "kind": "drive"})
+    return {"places": places}
+
+
+@router.get("/fs/browse")
+def fs_browse(request: Request, path: str):
+    """List the sub-folders of `path` (names only, no files) and count images directly inside it."""
+    import os
+    from pathlib import Path
+    from ..safety import SUPPORTED_EXTS
+    require_local(request)
+    st = get_state(request)
+    if "\x00" in path or not os.path.isabs(os.path.expanduser(path)):
+        raise HTTPException(400, "path must be absolute")
+    real = Path(os.path.realpath(os.path.expanduser(path)))
+    if not real.is_dir():
+        raise HTTPException(404, "folder not found (is the drive connected?)")
+    dirs, images, scanned, truncated = [], 0, 0, False
+    try:
+        with os.scandir(real) as it:
+            for e in it:
+                scanned += 1
+                if scanned > _COUNT_MAX_ENTRIES:
+                    truncated = True
+                    break
+                if e.name.startswith("."):
+                    continue
+                try:
+                    if e.is_symlink():
+                        continue
+                    if e.is_dir():
+                        if not e.name.endswith((".photoslibrary", ".app", ".bundle")):
+                            dirs.append(e.name)
+                    elif os.path.splitext(e.name)[1].lower() in SUPPORTED_EXTS:
+                        images += 1
+                except OSError:
+                    continue
+    except PermissionError:
+        raise HTTPException(403, "macOS denied access to this folder (System Settings > Privacy & Security > Full Disk Access)")
+    dirs.sort(key=str.lower)
+    parent = str(real.parent) if real.parent != real else None
+    return {"path": str(real), "name": real.name or str(real), "parent": parent,
+            "dirs": dirs[:_BROWSE_MAX_DIRS], "more_dirs": max(0, len(dirs) - _BROWSE_MAX_DIRS),
+            "images_here": images, "count_truncated": truncated,
+            "blocker": _check_addable(real, st)}
+
+
 class FolderPatch(BaseModel):
     excluded: list[str] | None = None
     enabled: bool | None = None
