@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "rudra-gallery-dev",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "RG_DATA_DIR=/private/tmp/claude-501/s/160926255957/scratchpad/devdata RG_PORT=8099 RG_MODELS_DIR=\"$HOME/Library/Application Support/RudraGalleryAI/models\" PYTHONPATH=backend .venv/bin/python -m rudra_gallery.main"],
+      "port": 8099
+    }
+  ]
+}

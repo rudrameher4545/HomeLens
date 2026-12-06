@@ -34,7 +34,7 @@ class AppState:
         self.db = DB(self.engine)
         self.worker = Worker(self.db, cfg)
         self.login_limiter = security.RateLimiter(8, 300)      # 8 attempts / 5 min / IP
-        self.api_limiter = security.RateLimiter(600, 10)        # generous; protects against runaway clients
+        self.api_limiter = security.RateLimiter(1200, 10)       # JSON API; protects against runaway clients
         self.mdns = netinfo.MDNS()
         self.allowed_hosts = self._compute_hosts()
 
@@ -71,7 +71,10 @@ class GuardMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if path.startswith("/api/"):
             Activity.last_request = time.time()
-            if not st.api_limiter.allow(ip):
+            # image bytes (thumbnails / face crops) are cheap, cached and requested in bursts while
+            # scrolling; they are authenticated but not rate limited. Login has its own strict limiter.
+            is_media = request.method == "GET" and (path.endswith("/crop") or "/thumb/" in path)
+            if not is_media and not st.api_limiter.allow(ip):
                 return JSONResponse({"detail": "rate limited"}, status_code=429)
             # 3. Origin check for state-changing requests
             if request.method not in ("GET", "HEAD", "OPTIONS"):

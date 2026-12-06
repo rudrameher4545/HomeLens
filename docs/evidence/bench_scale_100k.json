@@ -1,0 +1,83 @@
+{
+ "env": {
+  "machine": "arm64",
+  "macos": "27.2.1",
+  "python": "3.12.14",
+  "cpu": "Apple M4",
+  "ram_gb": 16
+ },
+ "results": [
+  {
+   "name": "synthetic insert of 100000 images + 33333 faces",
+   "seconds": 0.72
+  },
+  {
+   "name": "list first page (taken desc)",
+   "n": 20,
+   "p50_ms": 0.57,
+   "p95_ms": 0.6,
+   "max_ms": 0.65,
+   "mean_ms": 0.58
+  },
+  {
+   "name": "list page 200 deep (cursor)",
+   "n": 20,
+   "p50_ms": 1.93,
+   "p95_ms": 2.01,
+   "max_ms": 2.01,
+   "mean_ms": 1.92
+  },
+  {
+   "name": "list sort=name",
+   "n": 20,
+   "p50_ms": 6.92,
+   "p95_ms": 7.24,
+   "max_ms": 8.03,
+   "mean_ms": 6.95
+  },
+  {
+   "name": "count all",
+   "n": 5,
+   "p50_ms": 4.5,
+   "p95_ms": 4.64,
+   "max_ms": 4.64,
+   "mean_ms": 4.52
+  },
+  {
+   "name": "person A",
+   "n": 10,
+   "p50_ms": 4.75,
+   "p95_ms": 5.29,
+   "max_ms": 5.29,
+   "mean_ms": 4.83
+  },
+  {
+   "name": "person A AND B",
+   "n": 10,
+   "p50_ms": 7.11,
+   "p95_ms": 8.37,
+   "max_ms": 8.37,
+   "mean_ms": 7.28
+  },
+  {
+   "name": "text search 'IMG_99'",
+   "n": 10,
+   "p50_ms": 12.04,
+   "p95_ms": 16.78,
+   "max_ms": 16.78,
+   "mean_ms": 12.62
+  },
+  {
+   "name": "folder dir browse",
+   "n": 10,
+   "p50_ms": 0.6,
+   "p95_ms": 0.78,
+   "max_ms": 0.78,
+   "mean_ms": 0.63
+  },
+  {
+   "name": "db size MB",
+   "value": 30.1
+  }
+ ]
+}

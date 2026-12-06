@@ -1,0 +1,434 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence, motion, type PanInfo } from 'framer-motion'
+import {
+  Check, ChevronLeft, ChevronRight, Download, Expand, FolderPlus, Heart, Images, Info, Pause, Play,
+  RotateCcw, RotateCw, ScanFace, Trash2, UserRound, X,
+} from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch'
+import { Link } from 'react-router-dom'
+import { api, faceUrl, originalUrl, thumbUrl, type ImageDetail, type ImageItem } from '../lib/api'
+import { cn, fmtBytes, fmtDate } from '../lib/utils'
+import PersonPicker from './PersonPicker'
+import { AddToAlbum } from './SelectionBar'
+import { Dialog, useToast } from './ui'
+
+interface Props {
+  items: ImageItem[]
+  index: number
+  onIndex: (i: number) => void
+  onClose: () => void
+  onNeedMore?: () => void
+  trashMode?: boolean
+}
+
+function fit(w: number, h: number, cw: number, ch: number) {
+  const s = Math.min(cw / w, ch / h)
+  return { w: w * s, h: h * s }
+}
+
+export default function Viewer({ items, index, onIndex, onClose, onNeedMore, trashMode }: Props) {
+  const item = items[index]
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [chrome, setChrome] = useState(true)
+  const [info, setInfo] = useState(() => window.innerWidth >= 1200 && localStorage.getItem('rg-info') === '1')
+  const [boxes, setBoxes] = useState(false)
+  const [fullRes, setFullRes] = useState(false)
+  const [slideshow, setSlideshow] = useState(false)
+  const [scale, setScale] = useState(1)
+  const [albumOpen, setAlbumOpen] = useState(false)
+  const [similarOpen, setSimilarOpen] = useState(false)
+  const [dir, setDir] = useState(0)
+  const zoomRef = useRef<ReactZoomPanPinchContentRef>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [stage, setStage] = useState({ w: window.innerWidth, h: window.innerHeight })
+
+  const detail = useQuery({ queryKey: ['image', item?.id], queryFn: () => api.get<ImageDetail>(`/api/images/${item.id}`), enabled: !!item })
+  const d = detail.data
+
+  useLayoutEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setStage({ w: el.clientWidth, h: el.clientHeight }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [info])
+
+  const go = useCallback(
+    (delta: number) => {
+      const n = index + delta
+      if (n < 0 || n >= items.length) return
+      setDir(delta)
+      setFullRes(false)
+      onIndex(n)
+      if (n >= items.length - 5) onNeedMore?.()
+    },
+    [index, items.length, onIndex, onNeedMore],
+  )
+
+  // reset zoom when switching image
+  useEffect(() => {
+    zoomRef.current?.resetTransform(0)
+    setScale(1)
+  }, [item?.id])
+
+  // preload neighbours
+  useEffect(() => {
+    for (const k of [1, -1, 2]) {
+      const it = items[index + k]
+      if (it) {
+        const im = new Image()
+        im.src = thumbUrl(it.id, 'l', it.v)
+      }
+    }
+  }, [index, items])
+
+  // slideshow
+  useEffect(() => {
+    if (!slideshow) return
+    const t = setInterval(() => {
+      if (index >= items.length - 1) setSlideshow(false)
+      else go(1)
+    }, 3500)
+    return () => clearInterval(t)
+  }, [slideshow, index, items.length, go])
+
+  const toggleFav = useCallback(async () => {
+    if (!d) return
+    await api.post('/api/images/favorite', { ids: [d.id], value: !d.favorite })
+    qc.setQueryData(['image', d.id], { ...d, favorite: !d.favorite })
+    qc.invalidateQueries({ queryKey: ['images'] })
+  }, [d, qc])
+
+  const trash = useCallback(async () => {
+    if (!item) return
+    await api.post(trashMode ? '/api/images/restore' : '/api/images/trash', { ids: [item.id] })
+    toast(trashMode ? 'Restored' : 'Moved to Trash')
+    if (items.length <= 1) onClose()
+    else if (index >= items.length - 1) onIndex(index - 1)
+    qc.invalidateQueries({ queryKey: ['images'] })
+  }, [item, trashMode, toast, items.length, index, onIndex, onClose, qc])
+
+  const rotate = useCallback(
+    async (deg: number) => {
+      if (!d) return
+      const r = await api.post<{ rotation: number; v: string }>(`/api/images/${d.id}/rotate`, { degrees: deg })
+      qc.setQueryData(['image', d.id], { ...d, rotation: r.rotation, v: r.v })
+      qc.invalidateQueries({ queryKey: ['images'] })
+    },
+    [d, qc],
+  )
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('[role=dialog]')) return
+      if (e.key === 'ArrowRight') go(1)
+      else if (e.key === 'ArrowLeft') go(-1)
+      else if (e.key === 'Escape') onClose()
+      else if (e.key === 'i') setInfo((v) => !v)
+      else if (e.key === 'f') toggleFav()
+      else if (e.key === ' ') {
+        e.preventDefault()
+        setSlideshow((v) => !v)
+      } else if (e.key === 'Delete' || e.key === 'Backspace') trash()
+      else if (e.key === 'r') rotate(90)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [go, onClose, toggleFav, trash, rotate])
+
+  useEffect(() => {
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = ''
+    }
+  }, [])
+  useEffect(() => localStorage.setItem('rg-info', info ? '1' : '0'), [info])
+
+  if (!item) return null
+  const rotation = d?.rotation ?? 0
+  const rotated = rotation === 90 || rotation === 270
+  // item.w/h already reflect user rotation (thumbs are rendered rotated)
+  const box = fit(item.w, item.h, stage.w, stage.h)
+
+  function onDragEnd(_: unknown, p: PanInfo) {
+    if (scale > 1.01) return
+    if (p.offset.x < -70 || p.velocity.x < -500) go(1)
+    else if (p.offset.x > 70 || p.velocity.x > 500) go(-1)
+    else if (p.offset.y > 120) onClose()
+  }
+
+  const iconBtn = 'h-10 w-10 grid place-items-center rounded-full text-white/90 hover:bg-white/10 active:scale-95 transition disabled:opacity-30'
+  return (
+    <motion.div
+      className="fixed inset-0 z-[60] bg-black flex text-white"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+    >
+      <div className="relative flex-1 min-w-0">
+        {/* top bar */}
+        <AnimatePresence>
+          {chrome && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute top-0 inset-x-0 z-10 pt-safe bg-gradient-to-b from-black/70 to-transparent">
+              <div className="flex items-center gap-1 px-2 h-14">
+                <button className={iconBtn} onClick={onClose} aria-label="Close"><X size={22} /></button>
+                <div className="flex-1 min-w-0 px-2">
+                  <div className="text-[15px] font-semibold truncate">{fmtDate(item.taken_at, { dateStyle: 'medium' })}</div>
+                  <div className="text-[12px] text-white/60 truncate">{fmtDate(item.taken_at, { timeStyle: 'short' })} · {item.filename}</div>
+                </div>
+                <button className={cn(iconBtn, 'hidden sm:grid')} onClick={() => setSlideshow((v) => !v)} aria-label="Slideshow" title="Slideshow (space)">{slideshow ? <Pause size={19} /> : <Play size={19} />}</button>
+                <button className={cn(iconBtn, boxes && 'bg-white/15')} onClick={() => setBoxes((v) => !v)} aria-label="Face boxes" title="Show faces"><ScanFace size={19} /></button>
+                <button className={cn(iconBtn, fullRes && 'bg-white/15')} onClick={() => setFullRes((v) => !v)} aria-label="Full resolution" title="Full resolution"><Expand size={19} /></button>
+                <button className={cn(iconBtn, info && 'bg-white/15')} onClick={() => setInfo((v) => !v)} aria-label="Info" title="Info (i)"><Info size={20} /></button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* stage */}
+        <div ref={stageRef} className="absolute inset-0 overflow-hidden" onClick={() => setChrome((c) => !c)}>
+          <AnimatePresence initial={false} custom={dir} mode="popLayout">
+            <motion.div
+              key={item.id}
+              custom={dir}
+              className="absolute inset-0 grid place-items-center"
+              initial={{ x: dir > 0 ? 80 : dir < 0 ? -80 : 0, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: dir > 0 ? -80 : 80, opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+              drag={scale <= 1.01}
+              dragDirectionLock
+              dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+              dragElastic={0.6}
+              onDragEnd={onDragEnd}
+            >
+              <TransformWrapper
+                ref={zoomRef}
+                minScale={1}
+                maxScale={8}
+                doubleClick={{ mode: 'toggle', step: 1.6 }}
+                panning={{ disabled: scale <= 1.01, velocityDisabled: false }}
+                wheel={{ step: 0.15 }}
+                onTransform={(_, s) => setScale((prev) => ((prev > 1.01) === (s.scale > 1.01) ? prev : s.scale))}
+              >
+                <TransformComponent wrapperStyle={{ width: stage.w, height: stage.h }} contentStyle={{ width: stage.w, height: stage.h, display: 'grid', placeItems: 'center' }}>
+                  <div className="relative" style={{ width: box.w, height: box.h }}>
+                    <img src={thumbUrl(item.id, 'm', item.v)} alt="" className="absolute inset-0 w-full h-full object-contain" draggable={false} />
+                    <Progressive item={item} detail={d} fullRes={fullRes} rotation={rotation} rotated={rotated} box={box} />
+                    {boxes && d && rotation === 0 && (
+                      <div className="absolute inset-0 pointer-events-none">
+                        {d.faces.map((f) => (
+                          <div
+                            key={f.id}
+                            className={cn('absolute border-2 rounded-md', f.state === 'confirmed' || f.state === 'auto' ? 'border-white' : f.state === 'suggested' ? 'border-yellow-300 border-dashed' : 'border-white/50 border-dashed')}
+                            style={{ left: `${f.box[0] * 100}%`, top: `${f.box[1] * 100}%`, width: `${(f.box[2] - f.box[0]) * 100}%`, height: `${(f.box[3] - f.box[1]) * 100}%` }}
+                          >
+                            <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] bg-black/60 rounded-full px-2 py-0.5">
+                              {f.person_name ?? 'Unknown'}{f.state === 'suggested' ? '?' : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </TransformComponent>
+              </TransformWrapper>
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        {/* side arrows (desktop) */}
+        {chrome && (
+          <>
+            <button className={cn(iconBtn, 'hidden md:grid absolute left-3 top-1/2 -translate-y-1/2 bg-black/30 z-10')} disabled={index === 0} onClick={() => go(-1)} aria-label="Previous"><ChevronLeft size={24} /></button>
+            <button className={cn(iconBtn, 'hidden md:grid absolute right-3 top-1/2 -translate-y-1/2 bg-black/30 z-10')} disabled={index >= items.length - 1} onClick={() => go(1)} aria-label="Next"><ChevronRight size={24} /></button>
+          </>
+        )}
+
+        {/* bottom actions */}
+        <AnimatePresence>
+          {chrome && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute bottom-0 inset-x-0 z-10 pb-safe bg-gradient-to-t from-black/70 to-transparent">
+              <div className="flex items-center justify-around sm:justify-center sm:gap-3 px-2 h-16">
+                {!trashMode && <button className={iconBtn} onClick={toggleFav} aria-label="Favorite" title="Favorite (f)"><Heart size={21} className={cn(d?.favorite && 'fill-white')} /></button>}
+                <a className={iconBtn} href={originalUrl(item.id, { download: true })} download aria-label="Download" title="Download original"><Download size={21} /></a>
+                {!trashMode && <button className={iconBtn} onClick={() => setAlbumOpen(true)} aria-label="Add to album" title="Add to album"><FolderPlus size={21} /></button>}
+                <button className={iconBtn} onClick={() => rotate(-90)} aria-label="Rotate left" title="Rotate left"><RotateCcw size={20} /></button>
+                <button className={cn(iconBtn, 'hidden sm:grid')} onClick={() => rotate(90)} aria-label="Rotate right" title="Rotate right (r)"><RotateCw size={20} /></button>
+                <button className={iconBtn} onClick={() => setSimilarOpen(true)} aria-label="Similar" title="Similar images"><Images size={21} /></button>
+                <button className={iconBtn} onClick={trash} aria-label={trashMode ? 'Restore' : 'Delete'} title={trashMode ? 'Restore' : 'Move to Trash'}>
+                  {trashMode ? <RotateCcw size={21} /> : <Trash2 size={21} />}
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <AnimatePresence>
+        {info && d && (
+          <motion.aside
+            initial={{ x: 40, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 40, opacity: 0 }}
+            className="fixed md:static inset-x-0 bottom-0 md:inset-auto z-20 md:z-auto w-full md:w-[360px] max-h-[62vh] md:max-h-none overflow-y-auto bg-[#111113] md:border-l border-white/10 rounded-t-3xl md:rounded-none pb-safe text-[14px]"
+          >
+            <InfoPanel d={d} onClose={() => setInfo(false)} />
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      <AddToAlbum open={albumOpen} onOpenChange={setAlbumOpen} ids={[item.id]} onDone={() => setAlbumOpen(false)} />
+      <SimilarDialog open={similarOpen} onOpenChange={setSimilarOpen} id={item.id} />
+    </motion.div>
+  )
+}
+
+function Progressive({ item, detail, fullRes, rotation, rotated, box }: { item: ImageItem; detail?: ImageDetail; fullRes: boolean; rotation: number; rotated: boolean; box: { w: number; h: number } }) {
+  const [previewLoaded, setPreviewLoaded] = useState(false)
+  const [fullLoaded, setFullLoaded] = useState(false)
+  useEffect(() => {
+    setPreviewLoaded(false)
+    setFullLoaded(false)
+  }, [item.id, item.v])
+  const showFull = fullRes && detail
+  // the original file is stored un-rotated; rotate it with CSS to match the thumbnails
+  const origStyle = rotated
+    ? { width: box.h, height: box.w, transform: `translate(-50%, -50%) rotate(${rotation}deg)`, left: '50%', top: '50%' }
+    : { width: '100%', height: '100%', transform: rotation ? `rotate(${rotation}deg)` : undefined, left: 0, top: 0 }
+  return (
+    <>
+      <img
+        src={thumbUrl(item.id, 'l', item.v)}
+        alt={item.filename}
+        draggable={false}
+        onLoad={() => setPreviewLoaded(true)}
+        className={cn('absolute inset-0 w-full h-full object-contain transition-opacity duration-200', previewLoaded ? 'opacity-100' : 'opacity-0')}
+      />
+      {showFull && (
+        <img
+          src={originalUrl(item.id, { display: !detail.web_safe })}
+          alt=""
+          draggable={false}
+          onLoad={() => setFullLoaded(true)}
+          className={cn('absolute object-contain transition-opacity duration-300', fullLoaded ? 'opacity-100' : 'opacity-0')}
+          style={origStyle}
+        />
+      )}
+      {showFull && !fullLoaded && <div className="absolute top-3 left-1/2 -translate-x-1/2 text-[12px] bg-black/60 rounded-full px-3 py-1">Loading original…</div>}
+    </>
+  )
+}
+
+function InfoPanel({ d, onClose }: { d: ImageDetail; onClose: () => void }) {
+  const [picker, setPicker] = useState<{ face: number; from?: number } | null>(null)
+  const qc = useQueryClient()
+  const toast = useToast()
+  const mp = ((d.w * d.h) / 1e6).toFixed(1)
+  const exif = d.exif as Record<string, string | number | number[]>
+  async function confirm(face: number, person: number) {
+    await api.post('/api/faces/confirm', { face_ids: [face], person_id: person })
+    toast('Confirmed')
+    qc.invalidateQueries({ queryKey: ['image', d.id] })
+  }
+  async function reject(face: number, person: number) {
+    await api.post('/api/faces/reject', { face_ids: [face], person_id: person })
+    toast('Marked as not this person')
+    qc.invalidateQueries({ queryKey: ['image', d.id] })
+  }
+  const row = (k: string, v: React.ReactNode) => v != null && v !== '' && (
+    <div className="flex justify-between gap-4 py-1.5"><span className="text-white/50">{k}</span><span className="text-right break-all">{v}</span></div>
+  )
+  return (
+    <div className="p-5">
+      <div className="flex items-center justify-between mb-4">
+        <div className="text-[17px] font-semibold">Info</div>
+        <button onClick={onClose} className="h-8 w-8 grid place-items-center rounded-full hover:bg-white/10" aria-label="Close info"><X size={18} /></button>
+      </div>
+      <div className="font-medium break-all">{d.filename}</div>
+      <div className="text-white/50 mb-4">{fmtDate(d.taken_at, { dateStyle: 'full', timeStyle: 'short' })}{d.taken_source !== 'exif' && ' (file date)'}</div>
+      <div className="rounded-2xl bg-white/5 p-3 mb-4">
+        {row('Camera', [d.camera_make, d.camera_model].filter(Boolean).join(' '))}
+        {row('Lens', exif.LensModel as string)}
+        {row('Exposure', [exif.FNumber && `ƒ/${exif.FNumber}`, exif.ExposureTime && `${Number(exif.ExposureTime) < 1 ? `1/${Math.round(1 / Number(exif.ExposureTime))}` : exif.ExposureTime}s`, exif.ISOSpeedRatings && `ISO ${exif.ISOSpeedRatings}`, exif.FocalLength && `${exif.FocalLength}mm`].filter(Boolean).join(' · '))}
+        {row('Dimensions', `${d.w} × ${d.h} · ${mp} MP`)}
+        {row('Size', fmtBytes(d.size))}
+        {row('Format', d.ext.replace('.', '').toUpperCase())}
+        {row('Location', Array.isArray(exif.GPS) ? (exif.GPS as number[]).join(', ') : null)}
+        {row('Folder', d.folder)}
+        {row('Path', <span className="text-[12px]">{d.path}</span>)}
+        {!d.online && <div className="text-yellow-300 text-[13px] pt-1">Drive offline — original unavailable</div>}
+      </div>
+      {(d.albums.length > 0 || d.tags.length > 0) && (
+        <div className="flex flex-wrap gap-1.5 mb-4">
+          {d.albums.map((a) => <Link key={a.id} to={`/albums/${a.id}`} className="rounded-full bg-white/10 px-3 py-1 text-[13px]">{a.name}</Link>)}
+          {d.tags.map((t) => <span key={t} className="rounded-full border border-white/15 px-3 py-1 text-[13px]">#{t}</span>)}
+        </div>
+      )}
+      <div className="text-[13px] uppercase tracking-wider text-white/50 font-semibold mb-2">People</div>
+      {d.face_status !== 'done' && <div className="text-white/50 mb-2">{d.face_status === 'pending' ? 'Face analysis pending…' : d.face_status === 'failed' ? `Face analysis failed: ${d.face_error}` : 'Not analysed'}</div>}
+      {d.face_status === 'done' && d.faces.length === 0 && <div className="text-white/50">No faces detected</div>}
+      <div className="space-y-2">
+        {d.faces.map((f) => (
+          <div key={f.id} className="flex items-center gap-3">
+            <img src={faceUrl(f.id)} className="h-11 w-11 rounded-full object-cover bg-white/10" alt="" />
+            <div className="flex-1 min-w-0">
+              {f.person_id ? (
+                <Link to={`/people/${f.person_id}`} className="font-medium truncate block">{f.person_name}</Link>
+              ) : (
+                <span className="text-white/60">Unknown</span>
+              )}
+              <div className="text-[12px] text-white/45">
+                {f.state === 'suggested' ? `Suggested · ${(f.score ?? 0).toFixed(2)}` : f.state === 'auto' ? `Auto-matched · ${(f.score ?? 0).toFixed(2)}` : f.state === 'confirmed' ? 'Confirmed' : `Quality ${(f.quality * 100).toFixed(0)}%`}
+              </div>
+            </div>
+            {f.person_id && f.state !== 'confirmed' && (
+              <button className="h-8 w-8 grid place-items-center rounded-full bg-white/10 hover:bg-green-600" onClick={() => confirm(f.id, f.person_id!)} aria-label="Confirm"><Check size={15} /></button>
+            )}
+            {f.person_id && (
+              <button className="h-8 w-8 grid place-items-center rounded-full bg-white/10 hover:bg-red-600" onClick={() => reject(f.id, f.person_id!)} aria-label="Not this person"><X size={15} /></button>
+            )}
+            <button className="h-8 w-8 grid place-items-center rounded-full bg-white/10 hover:bg-white/20" onClick={() => setPicker({ face: f.id, from: f.person_id && f.state === 'confirmed' ? f.person_id : undefined })} aria-label="Assign" title="Name / reassign"><UserRound size={15} /></button>
+          </div>
+        ))}
+      </div>
+      {picker && (
+        <PersonPicker
+          open
+          onOpenChange={(o) => !o && setPicker(null)}
+          faceIds={[picker.face]}
+          fromPersonId={picker.from}
+          onDone={() => qc.invalidateQueries({ queryKey: ['image', d.id] })}
+        />
+      )}
+    </div>
+  )
+}
+
+function SimilarDialog({ open, onOpenChange, id }: { open: boolean; onOpenChange: (o: boolean) => void; id: number }) {
+  const q = useQuery({ queryKey: ['similar', id], queryFn: () => api.get<{ items: ImageItem[] }>(`/api/images/${id}/similar?limit=48`), enabled: open })
+  const [sub, setSub] = useState<number | null>(null)
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange} title="Similar images" wide>
+        {q.isLoading && <p className="text-muted">Searching…</p>}
+        {q.data && q.data.items.length === 0 && <p className="text-muted">No visually similar images found.</p>}
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-1">
+          {q.data?.items.map((it, i) => (
+            <button key={it.id} onClick={() => { onOpenChange(false); setSub(i) }} className="relative aspect-square bg-elev overflow-hidden rounded-md">
+              <img src={thumbUrl(it.id, 's', it.v)} className="w-full h-full object-cover" alt="" loading="lazy" />
+              <span className="absolute bottom-1 right-1 text-[10px] bg-black/60 text-white rounded px-1">{it.distance === 0 ? 'identical' : `Δ${it.distance}`}</span>
+            </button>
+          ))}
+        </div>
+        <p className="text-[12px] text-muted mt-3">Ranked by perceptual-hash distance (Δ = differing bits of 64).</p>
+      </Dialog>
+      <AnimatePresence>
+        {sub !== null && q.data && <Viewer items={q.data.items} index={sub} onIndex={setSub} onClose={() => setSub(null)} />}
+      </AnimatePresence>
+    </>
+  )
+}

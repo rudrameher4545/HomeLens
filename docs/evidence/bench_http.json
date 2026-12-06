@@ -1,0 +1,91 @@
+{
+ "env": {
+  "machine": "arm64",
+  "macos": "27.2.1",
+  "python": "3.12.14",
+  "cpu": "Apple M4",
+  "ram_gb": 16
+ },
+ "results": [
+  {
+   "name": "GET /api/images (first page, 200 items, with count)",
+   "n": 30,
+   "p50_ms": 2.54,
+   "p95_ms": 2.72,
+   "max_ms": 3.09,
+   "mean_ms": 2.58
+  },
+  {
+   "name": "GET /api/images (cursor pages)",
+   "n": 2,
+   "p50_ms": 0.77,
+   "p95_ms": 2.71,
+   "max_ms": 2.71,
+   "mean_ms": 1.74
+  },
+  {
+   "name": "GET /api/people",
+   "n": 30,
+   "p50_ms": 0.66,
+   "p95_ms": 0.77,
+   "max_ms": 0.78,
+   "mean_ms": 0.67
+  },
+  {
+   "name": "GET /api/stats",
+   "n": 30,
+   "p50_ms": 1.21,
+   "p95_ms": 1.59,
+   "max_ms": 20.01,
+   "mean_ms": 1.87
+  },
+  {
+   "name": "GET /api/timeline",
+   "n": 30,
+   "p50_ms": 0.67,
+   "p95_ms": 0.81,
+   "max_ms": 0.85,
+   "mean_ms": 0.69
+  },
+  {
+   "name": "GET /api/images/{id} detail",
+   "n": 30,
+   "p50_ms": 0.71,
+   "p95_ms": 0.77,
+   "max_ms": 1.15,
+   "mean_ms": 0.73
+  },
+  {
+   "name": "GET thumb 512px (server disk cache, no browser cache)",
+   "n": 120,
+   "p50_ms": 0.86,
+   "p95_ms": 15.34,
+   "max_ms": 98.91,
+   "mean_ms": 3.42
+  },
+  {
+   "name": "GET thumb 512px conditional -> 304",
+   "n": 50,
+   "p50_ms": 0.52,
+   "p95_ms": 0.64,
+   "max_ms": 0.68,
+   "mean_ms": 0.53
+  },
+  {
+   "name": "GET thumb 512px COLD (decode original + encode WebP)",
+   "n": 20,
+   "p50_ms": 13.85,
+   "p95_ms": 15.89,
+   "max_ms": 16.57,
+   "mean_ms": 12.1
+  },
+  {
+   "name": "GET thumb 1280px preview (cached)",
+   "n": 40,
+   "p50_ms": 0.99,
+   "p95_ms": 1.13,
+   "max_ms": 1.2,
+   "mean_ms": 0.99
+  }
+ ]
+}

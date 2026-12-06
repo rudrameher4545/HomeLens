@@ -81,8 +81,9 @@ def build_where(f: Filters) -> tuple[list[str], dict]:
         w.append("EXISTS (SELECT 1 FROM album_images ai WHERE ai.image_id=i.id AND ai.album_id=:album_id)")
         p["album_id"] = f.album_id
     for n, pid in enumerate(f.people or []):
-        w.append(f"""EXISTS (SELECT 1 FROM faces f JOIN face_assignments a ON a.face_id=f.id
-                    WHERE f.image_id=i.id AND a.person_id=:p{n} AND {KNOWN})""")
+        # uncorrelated IN-set: SQLite materialises it once (a correlated EXISTS was O(images x faces))
+        w.append(f"""i.id IN (SELECT f.image_id FROM face_assignments a JOIN faces f ON f.id=a.face_id
+                    WHERE a.person_id=:p{n} AND {KNOWN})""")
         p[f"p{n}"] = pid
     if f.only and f.people:
         plist = ",".join(f":p{n}" for n in range(len(f.people)))
