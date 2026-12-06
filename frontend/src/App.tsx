@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Lock } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
+import ScrollManager from './components/ScrollManager'
 import Layout from './components/Layout'
 import { Button, Input, Skeleton } from './components/ui'
 import { api, ApiError, setCsrf, setUnauthorizedHandler } from './lib/api'
@@ -47,6 +48,7 @@ function Shell() {
   const location = useLocation()
   return (
     <Layout>
+      <ScrollManager />
       <Suspense fallback={<div className="p-8"><Skeleton className="h-8 w-48" /></div>}>
         <Routes location={location}>
           <Route path="/" element={<PhotosPage />} />

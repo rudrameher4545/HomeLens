@@ -27,8 +27,51 @@ function fit(w: number, h: number, cw: number, ch: number) {
   return { w: w * s, h: h * s }
 }
 
+// ---- Back button closes the viewer
+// Each open viewer owns one history entry ({rgViewer: depth}), so the phone/browser Back gesture closes the photo
+// instead of leaving the page. Closing from the UI removes that entry again. Nested viewers (similar photos) stack.
+const pendingBack = new Map<number, number>()
+type HState = { rgViewer?: number } | null
+
+function useBackToClose(onClose: () => void) {
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
+  useEffect(() => {
+    const cur = (history.state as HState)?.rgViewer ?? 0
+    let depth: number
+    if (pendingBack.has(cur)) {
+      // re-mounted immediately (React StrictMode): keep using the entry we already pushed
+      clearTimeout(pendingBack.get(cur))
+      pendingBack.delete(cur)
+      depth = cur
+    } else {
+      depth = cur + 1
+      history.pushState({ ...(history.state as object), rgViewer: depth }, '')
+    }
+    let poppedAway = false
+    const onPop = () => {
+      if (((history.state as HState)?.rgViewer ?? 0) < depth) {
+        poppedAway = true
+        closeRef.current()
+      }
+    }
+    window.addEventListener('popstate', onPop)
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      if (poppedAway || (history.state as HState)?.rgViewer !== depth) return
+      pendingBack.set(depth, window.setTimeout(() => {
+        pendingBack.delete(depth)
+        if ((history.state as HState)?.rgViewer === depth) history.back()
+      }, 0))
+    }
+  }, [])
+}
+
 export default function Viewer({ items, index, onIndex, onClose, onNeedMore, trashMode }: Props) {
   const item = items[index]
+  useBackToClose(onClose)
   const qc = useQueryClient()
   const toast = useToast()
   const [chrome, setChrome] = useState(true)
@@ -364,7 +407,7 @@ function InfoPanel({ d, onClose }: { d: ImageDetail; onClose: () => void }) {
       </div>
       {(d.albums.length > 0 || d.tags.length > 0) && (
         <div className="flex flex-wrap gap-1.5 mb-4">
-          {d.albums.map((a) => <Link key={a.id} to={`/albums/${a.id}`} className="rounded-full bg-white/10 px-3 py-1 text-[13px]">{a.name}</Link>)}
+          {d.albums.map((a) => <Link key={a.id} replace to={`/albums/${a.id}`} className="rounded-full bg-white/10 px-3 py-1 text-[13px]">{a.name}</Link>)}
           {d.tags.map((t) => <span key={t} className="rounded-full border border-white/15 px-3 py-1 text-[13px]">#{t}</span>)}
         </div>
       )}
@@ -377,7 +420,7 @@ function InfoPanel({ d, onClose }: { d: ImageDetail; onClose: () => void }) {
             <img src={faceUrl(f.id)} className="h-11 w-11 rounded-full object-cover bg-white/10" alt="" />
             <div className="flex-1 min-w-0">
               {f.person_id ? (
-                <Link to={`/people/${f.person_id}`} className="font-medium truncate block">{f.person_name}</Link>
+                <Link replace to={`/people/${f.person_id}`} className="font-medium truncate block">{f.person_name}</Link>
               ) : (
                 <span className="text-white/60">Unknown</span>
               )}

@@ -158,6 +158,29 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
     },
     [selecting, toggle],
   )
+  // After closing the viewer, make sure the photo the user ended on is visible in the grid
+  // (they may have swiped far away from the one they opened).
+  const lastViewed = useRef<number | null>(null)
+  useEffect(() => {
+    if (viewer !== null) {
+      lastViewed.current = viewer
+      return
+    }
+    const i = lastViewed.current
+    lastViewed.current = null
+    if (i === null) return
+    let top = offset
+    for (const r of rows) {
+      if (r.kind === 'photos' && r.cells.some((c) => c.index === i)) {
+        const viewTop = window.scrollY + 64          // below the sticky toolbar
+        const viewBottom = window.scrollY + window.innerHeight - 72   // above the mobile tab bar
+        if (top < viewTop || top + r.h > viewBottom) window.scrollTo({ top: Math.max(0, top - (window.innerHeight - r.h) / 2), behavior: 'instant' })
+        return
+      }
+      top += r.h
+    }
+  }, [viewer, rows, offset])
+
   const qc = useQueryClient()
   const refresh = useCallback(() => qc.invalidateQueries({ queryKey: ['images'] }), [qc])
 
