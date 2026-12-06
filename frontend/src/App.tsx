@@ -110,7 +110,7 @@ function AuthScreen({ setup, loopback }: { setup: boolean; loopback: boolean }) 
           {setup ? 'Create the owner password for your private library.' : 'Enter your password to continue.'}
         </p>
         {setup && !loopback ? (
-          <p className="text-[15px] text-warn">First-time setup must be completed on the Mac itself at http://localhost:8080.</p>
+          <p className="text-[15px] text-warn">First-time setup must be completed on the Mac itself, at {`${location.protocol}//localhost:${location.port || (location.protocol === "https:" ? "443" : "80")}`}.</p>
         ) : (
           <>
             <Input type="password" autoFocus autoComplete={setup ? 'new-password' : 'current-password'} placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} />

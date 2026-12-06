@@ -147,7 +147,7 @@ function FoldersSection() {
     }
   }
   return (
-    <Section title="Library folders" desc={canEdit ? 'Originals are read in place and never modified. External drives may be unplugged at any time — their photos are kept and resync when reconnected.' : 'Folders can only be added or removed on the Mac itself (open http://localhost:8080 there).'}>
+    <Section title="Library folders" desc={canEdit ? 'Originals are read in place and never modified. External drives may be unplugged at any time — their photos are kept and resync when reconnected.' : 'Folders can only be added or removed on the Mac itself (open the app in a browser on the Mac).'}>
       {q.data?.folders.map((f) => (
         <div key={f.id} className="px-4 py-3">
           <div className="flex items-center gap-3">

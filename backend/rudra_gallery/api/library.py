@@ -19,8 +19,8 @@ router = APIRouter(prefix="/api")
 
 def require_local(request: Request) -> None:
     ip = client_ip(request)
-    if not (security.is_loopback(ip)):
-        raise HTTPException(403, "This action is only available on the Mac itself (open the app via localhost).")
+    if not (security.is_this_mac(ip)):
+        raise HTTPException(403, "This action is only available on the Mac itself (open the app on the Mac).")
 
 
 # ---------------------------------------------------------------- folders
@@ -31,7 +31,7 @@ def folders(request: Request):
     for r in rows:
         r["excluded"] = json.loads(r["excluded"])
         r["available"] = root_available(__import__("pathlib").Path(r["path"]))
-    return {"folders": rows, "can_edit": security.is_loopback(client_ip(request))}
+    return {"folders": rows, "can_edit": security.is_this_mac(client_ip(request))}
 
 
 class FolderIn(BaseModel):

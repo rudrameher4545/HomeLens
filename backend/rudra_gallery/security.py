@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import socket
 import secrets
 import threading
 import time
@@ -102,6 +103,37 @@ class RateLimiter:
 def is_loopback(ip: str | None) -> bool:
     try:
         return ip is not None and ipaddress.ip_address(ip).is_loopback
+    except ValueError:
+        return False
+
+
+_own_cache: tuple[float, frozenset[str]] = (0.0, frozenset())
+
+
+def _own_addresses() -> frozenset[str]:
+    """IP addresses assigned to this Mac's interfaces (cached briefly; changes when Wi-Fi changes)."""
+    global _own_cache
+    now = time.monotonic()
+    if now - _own_cache[0] > 30:
+        import psutil
+        addrs = set()
+        for entries in psutil.net_if_addrs().values():
+            for a in entries:
+                if a.family in (socket.AF_INET, socket.AF_INET6):
+                    addrs.add(a.address.split("%")[0])
+        _own_cache = (now, frozenset(addrs))
+    return _own_cache[1]
+
+
+def is_this_mac(ip: str | None) -> bool:
+    """True for connections that originate on this Mac: loopback, or a source address that belongs to one
+    of its own interfaces (e.g. opening https://<mac-ip>:8080 or rudra-gallery.local on the Mac itself).
+    A remote host cannot complete a TCP handshake with a spoofed own-address source, since the replies
+    never leave the machine."""
+    if is_loopback(ip):
+        return True
+    try:
+        return ip is not None and str(ipaddress.ip_address(ip.split("%")[0])) in _own_addresses()
     except ValueError:
         return False
 

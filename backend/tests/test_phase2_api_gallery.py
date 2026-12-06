@@ -262,3 +262,16 @@ def test_network_requires_https_for_lan(loaded):
     from rudra_gallery.config import load_config
     c2 = load_config()
     assert c2.host == "0.0.0.0" and c2.https_enabled
+
+
+def test_this_mac_detection(monkeypatch):
+    """Requests from the Mac's own interface address (e.g. via rudra-gallery.local) count as local;
+    other LAN devices do not."""
+    from rudra_gallery import security
+    monkeypatch.setattr(security, "_own_cache", (float("inf"), frozenset({"192.168.31.41", "fe80::1"})))
+    assert security.is_this_mac("127.0.0.1") and security.is_this_mac("::1")
+    assert security.is_this_mac("192.168.31.41")
+    assert security.is_this_mac("fe80::1%en0")
+    assert not security.is_this_mac("192.168.31.50")
+    assert not security.is_this_mac("8.8.8.8")
+    assert not security.is_this_mac("") and not security.is_this_mac(None) and not security.is_this_mac("junk")

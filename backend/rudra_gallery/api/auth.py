@@ -39,7 +39,7 @@ def status(request: Request):
         "setup_required": not has_user,
         "authenticated": bool(sess),
         "csrf": sess["csrf"] if sess else None,
-        "loopback": security.is_loopback(client_ip(request)),
+        "loopback": security.is_this_mac(client_ip(request)),
         "https": st.cfg.https_enabled,
     }
 
@@ -48,8 +48,8 @@ def status(request: Request):
 def setup(body: SetupIn, request: Request, response: Response):
     st = get_state(request)
     ip = client_ip(request)
-    if not (security.is_loopback(ip)):
-        raise HTTPException(403, "First-run setup is only allowed from the Mac itself (localhost).")
+    if not (security.is_this_mac(ip)):
+        raise HTTPException(403, "First-run setup is only allowed from the Mac itself.")
     try:
         security.validate_new_password(body.password)
     except ValueError as e:
