@@ -160,3 +160,10 @@ button, nav, [role="tab"], .no-select { -webkit-user-select: none; user-select: 
   .lift { transition: transform 260ms cubic-bezier(.2,.8,.2,1), box-shadow 260ms; }
   .lift:hover { transform: translateY(-2px); box-shadow: 0 10px 30px -12px rgba(0,0,0,.25); }
 }
+
+/* ---- AI edit (ChatGPT) ------------------------------------------------- */
+.ai-grad { background: linear-gradient(135deg, #7c3aed 0%, #db2777 55%, #f59e0b 100%); }
+.ai-fab { background: linear-gradient(135deg, #7c3aed 0%, #db2777 55%, #f59e0b 100%); background-size: 200% 200%; animation: ai-shift 6s ease-in-out infinite; }
+.ai-fab::after { content: ""; position: absolute; inset: -4px; border-radius: 9999px; border: 2px solid rgba(219,39,119,.55); animation: ai-ring 2.4s ease-out infinite; pointer-events: none; }
+@keyframes ai-shift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+@keyframes ai-ring { 0% { transform: scale(.9); opacity: .9; } 100% { transform: scale(1.35); opacity: 0; } }

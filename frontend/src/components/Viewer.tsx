@@ -4,13 +4,14 @@ import {
   Check, ChevronLeft, ChevronRight, Download, Expand, FolderPlus, Heart, Images, Info, Loader2, Pause, Play,
   RotateCcw, RotateCw, Scan, ScanFace, Trash2, UserRound, X,
 } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch'
 import { Link } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { api, faceUrl, originalUrl, streamUrl, thumbUrl, type FaceInfo, type ImageDetail, type ImageItem } from '../lib/api'
 import { tick } from '../lib/haptics'
 import { cn, fmtBytes, fmtClock, fmtDate } from '../lib/utils'
+import AskChatGPT, { AiFab } from './AskChatGPT'
 import PersonPicker from './PersonPicker'
 import { AddToAlbum } from './SelectionBar'
 import { Button, Dialog, useToast } from './ui'
@@ -185,12 +186,37 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
     return () => clearInterval(t)
   }, [slideshow, index, items.length, go])
 
-  const toggleFav = useCallback(async () => {
-    if (!d) return
-    await api.post('/api/images/favorite', { ids: [d.id], value: !d.favorite })
-    qc.setQueryData(['image', d.id], { ...d, favorite: !d.favorite })
+  const setFav = useCallback(async (value: boolean) => {
+    if (!d || d.favorite === value) return
+    qc.setQueryData(['image', d.id], { ...d, favorite: value })      // optimistic: the heart reacts instantly
+    try {
+      await api.post('/api/images/favorite', { ids: [d.id], value })
+    } catch {
+      qc.setQueryData(['image', d.id], { ...d, favorite: !value })
+    }
     qc.invalidateQueries({ queryKey: ['images'] })
   }, [d, qc])
+  const toggleFav = useCallback(() => setFav(!d?.favorite), [setFav, d?.favorite])
+
+  // single tap toggles the controls; double tap likes (Instagram-style) with a heart burst
+  const [aiOpen, setAiOpen] = useState(false)
+  const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([])
+  const lastTap = useRef<{ t: number; timer: number } | null>(null)
+  const onStageTap = useCallback((e: ReactMouseEvent) => {
+    const now = Date.now()
+    const prev = lastTap.current
+    if (prev && now - prev.t < 300) {
+      clearTimeout(prev.timer)
+      lastTap.current = null
+      tick(12)
+      const id = now
+      setBursts((b) => [...b, { id, x: e.clientX, y: e.clientY }])
+      setTimeout(() => setBursts((b) => b.filter((x) => x.id !== id)), 900)
+      setFav(true)
+      return
+    }
+    lastTap.current = { t: now, timer: window.setTimeout(() => { lastTap.current = null; setChrome((c) => !c) }, 300) }
+  }, [setFav])
 
   const trash = useCallback(async () => {
     if (!item) return
@@ -290,6 +316,7 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
                 {!isVideo && <><button className={cn(iconBtn, 'hidden sm:grid')} onClick={() => setSlideshow((v) => !v)} aria-label="Slideshow" title="Slideshow (space)">{slideshow ? <Pause size={19} /> : <Play size={19} />}</button>
                 <button className={cn(iconBtn, boxes && 'bg-white/15')} onClick={() => setBoxes((v) => !v)} aria-label="Face boxes" title="Show face boxes"><Scan size={19} /></button>
                 <button className={cn(iconBtn, fullRes && 'bg-white/15')} onClick={() => setFullRes((v) => !v)} aria-label="Full resolution" title="Full resolution"><Expand size={19} /></button></>}
+                {!trashMode && <button className={iconBtn} onClick={toggleFav} aria-label="Favorite" title="Favorite (f) - or double-tap the photo"><motion.span key={d?.favorite ? 'on' : 'off'} className="grid" initial={{ scale: d?.favorite ? 0.5 : 1 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 600, damping: 12 }}><Heart size={22} className={cn('transition-colors', d?.favorite && 'fill-[#ff375f] text-[#ff375f]')} /></motion.span></button>}
                 <button className={cn(iconBtn, info && 'bg-white/15')} onClick={() => setInfo((v) => !v)} aria-label="Info" title="Info (i)"><Info size={20} /></button>
               </div>
             </motion.div>
@@ -305,7 +332,7 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
           animate={HERO_REST}
           exit={{ ...(closing ?? HERO_FALLBACK), transition: HERO_CLOSE } as TargetAndTransition}
           transition={heroIn ? HERO_OPEN : { duration: 0.24, ease: [0.2, 0.8, 0.2, 1] }}
-          onClick={() => setChrome((c) => !c)}
+          onClick={onStageTap}
         >
           <AnimatePresence initial={false} custom={dir} mode="popLayout">
             <motion.div
@@ -335,7 +362,7 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
                 ref={zoomRef}
                 minScale={1}
                 maxScale={8}
-                doubleClick={{ mode: 'toggle', step: 1.6 }}
+                doubleClick={{ disabled: true }}   // double tap = like; pinch / wheel zooms
                 panning={{ disabled: scale <= 1.01, velocityDisabled: false }}
                 wheel={{ step: 0.15 }}
                 onTransform={(_, s) => setScale((prev) => ((prev > 1.01) === (s.scale > 1.01) ? prev : s.scale))}
@@ -367,6 +394,29 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
           </AnimatePresence>
         </motion.div>
 
+        {/* double-tap heart bursts */}
+        <div className="pointer-events-none absolute inset-0 z-30">
+          <AnimatePresence>
+            {bursts.map((b) => (
+              <motion.div
+                key={b.id}
+                className="absolute"
+                style={{ left: b.x - 48, top: b.y - 48 }}
+                initial={{ scale: 0.2, opacity: 0, rotate: -12 }}
+                animate={{ scale: [0.2, 1.25, 1], opacity: [0, 1, 1], rotate: [-12, 6, 0], transition: { duration: 0.45, ease: 'easeOut' } }}
+                exit={{ scale: 1.1, y: -60, opacity: 0, transition: { duration: 0.35, ease: 'easeIn' } }}
+              >
+                <Heart size={96} className="fill-[#ff375f] text-[#ff375f] drop-shadow-[0_6px_24px_rgba(255,55,95,.55)]" />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </div>
+
+        {/* floating AI edit button */}
+        <AnimatePresence>
+          {chrome && !closing && !isVideo && !trashMode && <AiFab onClick={() => setAiOpen(true)} />}
+        </AnimatePresence>
+
         {/* side arrows (desktop) */}
         {chrome && !closing && (
           <>
@@ -380,7 +430,6 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
           {chrome && !closing && (
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0, transition: { delay: 0.08 } }} exit={{ opacity: 0, y: 8 }} className="absolute bottom-0 inset-x-0 z-10 pb-safe bg-gradient-to-t from-black/70 to-transparent">
               <div className="flex items-center justify-around sm:justify-center sm:gap-3 px-2 h-16">
-                {!trashMode && <button className={iconBtn} onClick={toggleFav} aria-label="Favorite" title="Favorite (f)"><motion.span key={d?.favorite ? 'on' : 'off'} className="grid" initial={{ scale: d?.favorite ? 0.6 : 1 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 600, damping: 14 }}><Heart size={21} className={cn('transition-colors', d?.favorite && 'fill-[#ff375f] text-[#ff375f]')} /></motion.span></button>}
                 <a className={iconBtn} href={originalUrl(item.id, { download: true })} download aria-label="Download" title="Download original"><Download size={21} /></a>
                 {!trashMode && <button className={iconBtn} onClick={() => setAlbumOpen(true)} aria-label="Add to album" title="Add to album"><FolderPlus size={21} /></button>}
                 {!isVideo && <><button className={cn(iconBtn, 'relative')} onClick={() => setFacesOpen(true)} aria-label="People in this photo" title="People in this photo (p)">
@@ -411,6 +460,7 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
       </AnimatePresence>
 
       <AddToAlbum open={albumOpen} onOpenChange={setAlbumOpen} ids={[item.id]} onDone={() => setAlbumOpen(false)} />
+      {!isVideo && <AskChatGPT item={item} open={aiOpen} onOpenChange={setAiOpen} />}
       <SimilarDialog open={similarOpen} onOpenChange={setSimilarOpen} id={item.id} />
       <SamePersonSheet open={facesOpen} onOpenChange={setFacesOpen} detail={d} loading={detail.isLoading} />
     </motion.div>,

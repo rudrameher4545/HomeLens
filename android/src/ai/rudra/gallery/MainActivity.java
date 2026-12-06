@@ -2,6 +2,7 @@ package ai.rudra.gallery;
 
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -20,6 +21,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
@@ -36,6 +38,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -83,6 +87,7 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(new Bridge(), "RudraAndroid");
         web.setDownloadListener((url, ua, disposition, mime, len) -> download(url, disposition, mime));
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
@@ -326,6 +331,68 @@ public class MainActivity extends Activity {
             final String msg = result;
             runOnUiThread(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
         }).start();
+    }
+
+    // ---------------------------------------------------------------- ChatGPT share
+
+    /** Called from the gallery page ("Edit with ChatGPT"). Only gallery URLs are fetched. */
+    private class Bridge {
+        @JavascriptInterface
+        public void shareToChatGPT(String url, String prompt, String filename) {
+            Uri u = Uri.parse(url);
+            Uri home = Uri.parse(prefs.getString("url", ""));
+            if (!"https".equals(u.getScheme()) || u.getHost() == null || !u.getHost().equals(home.getHost())
+                    || u.getPort() != home.getPort()) return;
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, "Opening ChatGPT…", Toast.LENGTH_SHORT).show());
+            final String cookie = CookieManager.getInstance().getCookie(url);
+            new Thread(() -> {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    if (cookie != null) c.setRequestProperty("Cookie", cookie);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(60000);
+                    if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+                    String type = c.getContentType() != null ? c.getContentType() : "image/jpeg";
+                    String ext = type.contains("png") ? ".png" : type.contains("webp") ? ".webp" : ".jpg";
+                    String base = filename == null ? "photo" : filename.replaceAll("\\.[^.]+$", "").replaceAll("[^A-Za-z0-9_-]", "_");
+                    File dir = new File(getCacheDir(), "share");
+                    File[] old = dir.listFiles();
+                    if (old != null) for (File f : old) f.delete();          // keep only the latest shared photo
+                    dir.mkdirs();
+                    File out = new File(dir, (base.isEmpty() ? "photo" : base) + ext);
+                    try (InputStream in = c.getInputStream(); OutputStream o = new FileOutputStream(out)) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                    }
+                    Uri share = ShareProvider.uriFor(out.getName());
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType(type.split(";")[0]);
+                    send.putExtra(Intent.EXTRA_STREAM, share);
+                    if (prompt != null && !prompt.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, prompt);
+                    send.setClipData(ClipData.newUri(getContentResolver(), "photo", share));
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    runOnUiThread(() -> {
+                        copyPrompt(prompt);
+                        Intent direct = new Intent(send).setPackage("com.openai.chatgpt");
+                        try {
+                            startActivity(direct);                           // straight into the ChatGPT app
+                        } catch (Exception notInstalled) {
+                            startActivity(Intent.createChooser(send, "Edit with…"));
+                        }
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "Couldn't share: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start();
+        }
+    }
+
+    /** ChatGPT sometimes ignores shared text, so the instruction is also on the clipboard. */
+    private void copyPrompt(String prompt) {
+        if (prompt == null || prompt.isEmpty()) return;
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("ChatGPT instruction", prompt));
     }
 
     // ---------------------------------------------------------------- lifecycle

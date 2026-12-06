@@ -26,5 +26,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- hands the one photo you choose to share to ChatGPT, read-only, via a per-share grant -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="ai.rudra.gallery.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
