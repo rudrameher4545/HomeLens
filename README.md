@@ -10,11 +10,12 @@ See the [submission and demo](docs/SUBMISSION.md) and [benchmark evidence](docs/
 
 ## Quick start
 
-Use a Mac with Apple Silicon, Git, [uv](https://docs.astral.sh/uv/), and Node.js 22.12 or later. With Homebrew, install `uv` and `node` as shown below. The first install needs internet access to fetch dependencies and models. `uv` manages Python 3.12. For video metadata and thumbnails, also install `ffmpeg` with `brew install ffmpeg`.
+Use a Mac with Apple Silicon, Git, [uv](https://docs.astral.sh/uv/), and Node.js 22.12 or later. The repository is private, so sign in to GitHub CLI with an account that has access. If you are already signed in, skip `gh auth login`. The first install needs internet access to fetch dependencies and models. `uv` manages Python 3.12. For video metadata and thumbnails, also install `ffmpeg` with `brew install ffmpeg`.
 
 ```bash
-brew install uv node
-git clone https://github.com/rudrameher4545/ImageWEB.git
+brew install gh uv node
+gh auth login
+gh repo clone rudrameher4545/ImageWEB
 cd ImageWEB
 ./install.sh
 ./start.sh
