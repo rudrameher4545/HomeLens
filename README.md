@@ -2,7 +2,7 @@
 
 **Find the photo you remember in the folders you already have.** HomeLens is a local photo and video gallery. Search by person, scene, place, or date, and edit a copy while your originals stay intact.
 
-**[Watch the 90-second demo](https://github.com/rudrameher4545/HomeLens/raw/refs/heads/main/docs/demo/homelens-demo.mp4)** (captioned MP4) · [Read the walkthrough](#90-second-demo)
+**[Watch the 90-second demo](https://cdn.jsdelivr.net/gh/rudrameher4545/HomeLens@2826c64076fef2752243c89c839130ad1a6b04b6/docs/demo/homelens-demo.mp4)** (captioned MP4) · [Download from GitHub](https://github.com/rudrameher4545/HomeLens/raw/refs/heads/main/docs/demo/homelens-demo.mp4) · [Read the walkthrough](#90-second-demo)
 
 ![HomeLens running its offline scene search for a cup of coffee, with ranked photo results](docs/demo/scene-search.png)
 
