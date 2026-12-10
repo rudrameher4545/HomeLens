@@ -10,6 +10,8 @@ import psutil
 import qrcode
 import qrcode.image.svg
 
+from .config import APP_NAME
+
 log = logging.getLogger(__name__)
 
 
@@ -70,7 +72,7 @@ class MDNS:
             zc = Zeroconf()
             info = ServiceInfo(
                 "_https._tcp.local." if https else "_http._tcp.local.",
-                f"Rudra Gallery AI._{'https' if https else 'http'}._tcp.local.",
+                f"{APP_NAME}._{'https' if https else 'http'}._tcp.local.",
                 addresses=[socket.inet_aton(ip) for ip in ips],
                 port=port,
                 server=f"{name}.local.",

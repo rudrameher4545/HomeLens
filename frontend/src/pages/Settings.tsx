@@ -45,11 +45,11 @@ export default function SettingsPage() {
     <div className="pb-20">
       <PageHeader title="Settings" />
       <div className="stagger px-4 md:px-8 max-w-3xl">
-        <Section title="Privacy" desc="Original photos are never modified. Local search, maps, memories and editing run on your Mac.">
+        <Section title="Privacy" desc="Original photos are never modified. Local search, maps, memories and editing run on your host device.">
           <Row label="Claude text features" hint="Only the query text or approved album metadata is sent to Claude.">
             <span className="text-sm text-muted">{options.data ? (options.data.claude ? 'Available on request' : 'Off') : '—'}</span>
           </Row>
-          <Row label="ChatGPT photo export" hint="Enable with RG_CHATGPT_EXPORT=1 on the Mac and restart.">
+          <Row label="ChatGPT photo export" hint="Enable with RG_CHATGPT_EXPORT=1 on your host device and restart.">
             <span className="text-sm text-muted">{options.data ? (options.data.chatgpt_export ? 'Available on request' : 'Off') : '—'}</span>
           </Row>
         </Section>
@@ -149,7 +149,7 @@ function FoldersSection() {
   const [picking, setPicking] = useState(false)
   const canEdit = q.data?.can_edit
   return (
-    <Section title="Library folders" desc={canEdit ? 'Originals are read in place and never modified. External drives may be unplugged at any time — their photos are kept and resync when reconnected.' : 'Folders can only be added or removed on the Mac itself (open the app in a browser on the Mac).'}>
+    <Section title="Library folders" desc={canEdit ? 'Originals are read in place and never modified. External drives may be unplugged at any time — their photos are kept and resync when reconnected.' : 'Folders can only be added or removed from a browser on your host device.'}>
       {q.data?.folders.map((f) => (
         <div key={f.id} className="px-4 py-3">
           <div className="flex items-center gap-3">
@@ -204,9 +204,9 @@ function AndroidSection() {
       title="Android app"
       desc={q.data.available
         ? 'Opens full-screen like a normal app and trusts only this gallery’s certificate. Android will ask you to allow installing from your browser or Files app, once.'
-        : <>Not built yet. On the Mac run <code className="text-fg">./android/build_apk.sh</code> in the project folder, then come back here.</>}
+        : <>On your host device, run <code className="text-fg">./android/build_apk.sh</code> in the project folder to build it.</>}
     >
-      <Row label="Rudra Gallery for Android" hint={q.data.available ? `${fmtBytes(q.data.size)} · built ${fmtDate(q.data.built_at)}${isAndroid ? '' : ' · open this page on your Android phone'}` : 'Android 10 or newer'}>
+      <Row label="HomeLens for Android" hint={q.data.available ? `${fmtBytes(q.data.size)} · built ${fmtDate(q.data.built_at)}${isAndroid ? '' : ' · open this page on your Android phone'}` : 'Android 10 or newer'}>
         {q.data.available && (
           <a href="/api/system/android/RudraGallery.apk" download className="press inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-accent text-accent-fg text-[14px] font-medium">
             <Download size={15} />Get app
@@ -233,7 +233,7 @@ function NetworkSection({ net }: { net: Net }) {
   return (
     <Section
       title="Wi-Fi access from phone & tablet"
-      desc="Photos only leave the Mac over encrypted HTTPS with a certificate from your own local authority. Nothing is exposed to the internet — no port forwarding, UPnP or tunnels. Changes apply after ./restart.sh."
+      desc="HomeLens serves your library over encrypted HTTPS on your local network. Changes apply after ./restart.sh."
     >
       {net.lan_active ? (
         <div className="px-4 py-4 flex flex-col sm:flex-row gap-5 items-center">
@@ -242,13 +242,13 @@ function NetworkSection({ net }: { net: Net }) {
             <div className="font-medium">Scan with your phone camera</div>
             {net.lan_urls.map((u) => <div key={u} className="font-mono text-[13px] break-all">{u}</div>)}
             {net.mdns_url && <div className="font-mono text-[13px] text-muted break-all">{net.mdns_url}</div>}
-            {!net.cert_covers_ip && <div className="text-warn text-[13px]">Your Mac’s IP changed since the certificate was made — regenerate it below.</div>}
+            {!net.cert_covers_ip && <div className="text-warn text-[13px]">The host device’s IP has changed. Regenerate the certificate below.</div>}
           </div>
         </div>
       ) : (
         <div className="px-4 py-3 text-[14px] text-muted flex gap-2"><ShieldCheck size={18} className="shrink-0 text-accent" />{net.blocker}</div>
       )}
-      <Row label="1 · HTTPS certificate" hint={net.cert?.expires ? `Valid for ${[...(net.cert.ips ?? []), ...(net.cert.dns ?? [])].join(', ')} until ${fmtDate(net.cert.expires)}` : 'Creates a private CA on this Mac and a server certificate'}>
+      <Row label="1 · HTTPS certificate" hint={net.cert?.expires ? `Valid for ${[...(net.cert.ips ?? []), ...(net.cert.dns ?? [])].join(', ')} until ${fmtDate(net.cert.expires)}` : 'Creates a private CA and server certificate on your host device'}>
         <Button size="sm" onClick={() => api.post('/api/system/https/generate').then(() => { toast('Certificate generated'); qc.invalidateQueries({ queryKey: ['settings'] }) }).catch((e) => toast(e.message, 'err'))}>{net.cert?.expires ? 'Regenerate' : 'Generate'}</Button>
       </Row>
       {net.ca_exists && (
@@ -316,7 +316,7 @@ function DataSection() {
         <Button size="sm" variant="danger" onClick={() => setPurge(true)}>Delete…</Button>
       </Row>
       <Dialog open={!!restore} onOpenChange={(o) => !o && setRestore(null)} title="Restore backup?">
-        <p className="text-[15px] mb-5">The current database is backed up first, then replaced by <span className="font-mono">{restore}</span>. Only available on the Mac itself.</p>
+        <p className="text-[15px] mb-5">The current database is backed up first, then replaced by <span className="font-mono">{restore}</span>. Restore from a browser on your host device.</p>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setRestore(null)}>Cancel</Button>
           <Button variant="danger" onClick={async () => { try { await api.post('/api/system/restore', { name: restore }); toast('Restored'); qc.invalidateQueries() } catch (e) { toast((e as Error).message, 'err') } setRestore(null) }}>Restore</Button>

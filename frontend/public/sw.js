@@ -1,7 +1,7 @@
-// Rudra Gallery AI service worker.
+// HomeLens service worker.
 // Privacy: caches ONLY the static app shell. Never caches /api/* (photos, thumbnails, faces, embeddings)
 // so private and biometric data never lands in the service-worker cache.
-const SHELL = 'rg-shell-v1';
+const SHELL = 'rg-shell-v2';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.webmanifest', '/favicon.svg'])).then(() => self.skipWaiting()));
 });

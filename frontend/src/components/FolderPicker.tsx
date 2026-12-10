@@ -86,7 +86,7 @@ export default function FolderPicker({ open, onOpenChange }: { open: boolean; on
         <div className="flex-1 min-w-0 flex flex-col rounded-2xl border border-line bg-elev overflow-hidden">
           {typing ? (
             <div className="p-4 space-y-3">
-              <p className="text-[14px] text-muted">Paste the full path of a folder on this Mac or a connected drive.</p>
+              <p className="text-[14px] text-muted">Paste the full path of a folder on your host device or a connected drive.</p>
               <Input autoFocus placeholder="/Volumes/My Drive/Photos" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed.trim() && add(typed.trim())} />
               <Button variant="primary" disabled={!typed.trim() || busy} onClick={() => add(typed.trim())}><FolderPlus size={16} />Add folder</Button>
             </div>

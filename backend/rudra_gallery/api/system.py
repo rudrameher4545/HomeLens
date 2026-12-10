@@ -15,6 +15,7 @@ from .. import cert as certmod
 from .. import imaging, netinfo, video
 from .. import settings as S
 from ..app import client_ip, get_state
+from ..config import APP_NAME
 from ..db import backup_sqlite, restore_sqlite
 from .library import require_local
 
@@ -235,7 +236,7 @@ def ca_cert(request: Request):
     p = st.cfg.certs_dir / "rootCA.pem"
     if not p.exists():
         raise HTTPException(404, "no CA yet")
-    return FileResponse(p, media_type="application/x-x509-ca-cert", filename="RudraGalleryAI-rootCA.pem")
+    return FileResponse(p, media_type="application/x-x509-ca-cert", filename="rootCA.pem")
 
 
 def _apk(st) -> Path:
@@ -259,7 +260,7 @@ def android_apk(request: Request):
     if not p.exists():
         raise HTTPException(404, "The Android app has not been built yet. Run android/build_apk.sh on the Mac.")
     st.db.audit("android.download", None, ip=client_ip(request))
-    return FileResponse(p, media_type="application/vnd.android.package-archive", filename="RudraGallery.apk")
+    return FileResponse(p, media_type="application/vnd.android.package-archive", filename="HomeLens.apk")
 
 
 # ---------------------------------------------------------------- backup / restore
@@ -321,7 +322,7 @@ def export(request: Request):
     st = get_state(request)
     db = st.db
     data = {
-        "app": "Rudra Gallery AI", "exported_at": time.time(),
+        "app": APP_NAME, "exported_at": time.time(),
         "people": db.all("SELECT id, name, notes, hidden, created_at FROM people"),
         "face_labels": db.all("""SELECT a.person_id, a.state, fo.path || '/' || i.rel_path AS path, i.sha256,
             f.x1, f.y1, f.x2, f.y2 FROM face_assignments a JOIN faces f ON f.id=a.face_id JOIN images i ON i.id=f.image_id

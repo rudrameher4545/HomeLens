@@ -5,7 +5,7 @@ Models come from the official InsightFace release "buffalo_l" pack
 (https://github.com/deepinsight/insightface/releases/tag/v0.7).
 
 LICENSE NOTE: InsightFace code is MIT, but the pretrained model weights are
-released for NON-COMMERCIAL RESEARCH use only. Rudra Gallery AI uses them for
+released for NON-COMMERCIAL RESEARCH use only. HomeLens uses them for
 personal, private photo organisation. Do not use them commercially.
 
 Only two files of the pack are kept:

@@ -206,7 +206,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         )}
       >
         <div className={cn('flex items-center h-14 px-4', collapsed ? 'justify-center' : 'justify-between')}>
-          {!collapsed && <span className="font-display font-semibold tracking-tight text-[15px]">Rudra Gallery</span>}
+          {!collapsed && <span className="font-display font-semibold tracking-tight text-[15px]">HomeLens</span>}
           <button onClick={toggle} className="text-muted hover:text-fg p-1.5 rounded-lg hover:bg-elev" aria-label="Toggle sidebar">
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>

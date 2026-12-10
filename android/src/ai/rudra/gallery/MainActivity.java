@@ -48,7 +48,7 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 
 /**
- * Rudra Gallery for Android: a full-screen window onto the gallery running on your Mac.
+ * HomeLens for Android: a full-screen window onto the gallery running on your Mac.
  * Photos stay on the Mac; this app only shows them over your own Wi-Fi, over HTTPS.
  */
 public class MainActivity extends Activity {
@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
             if (req.isForMainFrame()) {
                 spinner.setVisibility(View.GONE);
                 showSetup("Can't reach the gallery (" + err.getDescription() + ").\n"
-                        + "Is the Mac awake, the gallery running, and this phone on the same Wi-Fi?");
+                        + "Is your host device awake and running HomeLens? Check that both devices use the same Wi-Fi.");
             }
         }
 
@@ -202,14 +202,14 @@ public class MainActivity extends Activity {
         box.setClickable(true);
 
         TextView title = new TextView(this);
-        title.setText("Rudra Gallery");
+        title.setText("HomeLens");
         title.setTextSize(30);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(fg());
         box.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Your photos, from your Mac, on your Wi-Fi.");
+        sub.setText("Your photo library on your local Wi-Fi.");
         sub.setTextSize(15);
         sub.setTextColor(muted());
         sub.setPadding(0, dp(4), 0, dp(28));
@@ -259,7 +259,7 @@ public class MainActivity extends Activity {
         box.addView(go, gp);
 
         TextView help = new TextView(this);
-        help.setText("It is the \"Wi-Fi:\" address the Mac shows when the gallery starts (./start.sh).");
+        help.setText("It is the \"Wi-Fi:\" address your host device shows when the gallery starts (./start.sh).");
         help.setTextSize(13);
         help.setTextColor(muted());
         help.setPadding(dp(4), dp(18), dp(4), 0);
@@ -296,7 +296,7 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- downloads
 
-    /** "Download original" saves the file into Pictures/Rudra Gallery on the phone. */
+    /** "Download original" saves the file into Pictures/HomeLens on the phone. */
     private void download(String url, String disposition, String mime) {
         Toast.makeText(this, "Downloading…", Toast.LENGTH_SHORT).show();
         final String cookie = CookieManager.getInstance().getCookie(url);
@@ -313,7 +313,7 @@ public class MainActivity extends Activity {
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                 cv.put(MediaStore.MediaColumns.MIME_TYPE, type);
-                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Rudra Gallery");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/HomeLens");
                 ContentResolver r = getContentResolver();
                 Uri dest = r.insert(type.startsWith("image/")
                         ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -324,7 +324,7 @@ public class MainActivity extends Activity {
                     int n;
                     while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 }
-                result = "Saved to Pictures/Rudra Gallery";
+                result = "Saved to Pictures/HomeLens";
             } catch (Exception e) {
                 result = "Download failed: " + e.getMessage();
             }

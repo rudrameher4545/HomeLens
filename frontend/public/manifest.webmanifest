@@ -1,6 +1,6 @@
 {
-  "name": "Rudra Gallery AI",
-  "short_name": "Gallery",
+  "name": "HomeLens",
+  "short_name": "HomeLens",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

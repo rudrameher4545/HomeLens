@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-APP_NAME = "Rudra Gallery AI"
+APP_NAME = "HomeLens"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 

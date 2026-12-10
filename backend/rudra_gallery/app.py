@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import netinfo, security
-from .config import Config, load_config
+from .config import APP_NAME, Config, load_config
 from .db import DB, make_engine, migrate
 from .worker import Activity, Worker
 
@@ -126,7 +126,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         state.mdns.stop()
         state.engine.dispose()
 
-    app = FastAPI(title="Rudra Gallery AI", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title=APP_NAME, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.rg = state
     app.add_middleware(GuardMiddleware)
 

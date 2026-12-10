@@ -7,8 +7,8 @@ import ScrollManager from './components/ScrollManager'
 import Layout from './components/Layout'
 import { Button, Input, Skeleton } from './components/ui'
 import { api, ApiError, setCsrf, setUnauthorizedHandler } from './lib/api'
-import PhotosPage from './pages/Photos'
 
+const PhotosPage = lazy(() => import('./pages/Photos'))
 const PeoplePage = lazy(() => import('./pages/People'))
 const PersonPage = lazy(() => import('./pages/Person'))
 const AlbumsPage = lazy(() => import('./pages/Albums'))
@@ -113,12 +113,12 @@ function AuthScreen({ setup, loopback }: { setup: boolean; loopback: boolean }) 
         <div className="h-16 w-16 rounded-[22px] bg-fg text-bg grid place-items-center mb-6 shadow-xl">
           <Lock size={26} />
         </div>
-        <h1 className="font-display text-[28px] font-bold tracking-tight">Rudra Gallery AI</h1>
+        <h1 className="font-display text-[28px] font-bold tracking-tight">HomeLens</h1>
         <p className="text-muted mt-1 mb-8 text-[15px]">
           {setup ? 'Create the owner password for your private library.' : 'Enter your password to continue.'}
         </p>
         {setup && !loopback ? (
-          <p className="text-[15px] text-warn">First-time setup must be completed on the Mac itself, at {`${location.protocol}//localhost:${location.port || (location.protocol === "https:" ? "443" : "80")}`}.</p>
+          <p className="text-[15px] text-warn">First-time setup must be completed on the host device, at {`${location.protocol}//localhost:${location.port || (location.protocol === "https:" ? "443" : "80")}`}.</p>
         ) : (
           <>
             <Input type="password" autoFocus autoComplete={setup ? 'new-password' : 'current-password'} placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} />

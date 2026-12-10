@@ -174,11 +174,11 @@ export default function SearchPage() {
           </div>
           <p className="mt-2 text-sm text-muted">
             {mode === 'claude'
-              ? 'Only your query text is sent to Claude. The Mac resolves the filters and searches the library.'
-              : 'MobileCLIP matches the words to photos on your Mac.'}
+              ? 'Only your query text is sent to Claude. HomeLens resolves the filters and searches the library locally.'
+              : 'MobileCLIP matches the words to photos on your host device.'}
           </p>
-          {options.data && mode === 'claude' && !options.data.claude && <p className="mt-2 text-sm text-muted">Set ANTHROPIC_API_KEY on your Mac to enable this.</p>}
-          {options.data && mode === 'semantic' && !options.data.semantic && <p className="mt-2 text-sm text-muted">Run the MobileCLIP installer on your Mac to enable scene search.</p>}
+          {options.data && mode === 'claude' && !options.data.claude && <p className="mt-2 text-sm text-muted">Set ANTHROPIC_API_KEY on your host device to enable this.</p>}
+          {options.data && mode === 'semantic' && !options.data.semantic && <p className="mt-2 text-sm text-muted">Run the MobileCLIP installer on your host device to enable scene search.</p>}
           {mode === 'semantic' && sceneIndex.data && <p className="mt-2 text-sm text-muted" role="status">
             {sceneIndex.data.indexed.toLocaleString()} of {sceneIndex.data.total.toLocaleString()} photos indexed
             {sceneIndex.data.failed > 0 && ` · ${sceneIndex.data.failed} could not be indexed`}

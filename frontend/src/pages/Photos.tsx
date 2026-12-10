@@ -24,12 +24,12 @@ export default function PhotosPage({ mode = 'all' }: { mode?: Mode }) {
     mode === 'all' ? (
       folders.data && folders.data.folders.length === 0 ? (
         <Empty icon={<ImagePlus size={44} />} title="Add your photo folders">
-          Pick a folder on this Mac or on an external drive. Originals stay exactly where they are and are never changed.
+          Pick a folder on your host device or on an external drive. Originals stay exactly where they are and are never changed.
           <div className="mt-5">
             {folders.data.can_edit ? (
               <Button variant="primary" size="lg" onClick={() => setPicking(true)}><FolderPlus size={18} />Choose a folder</Button>
             ) : (
-              <span className="text-[14px]">Open the app on the Mac to add folders.</span>
+              <span className="text-[14px]">Open HomeLens on your host device to add folders.</span>
             )}
           </div>
           <FolderPicker open={picking} onOpenChange={setPicking} />

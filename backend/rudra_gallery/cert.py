@@ -15,6 +15,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from .config import APP_NAME
+
 
 def _write_private(path: Path, data: bytes) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -28,8 +30,8 @@ def ensure_ca(certs_dir: Path) -> tuple[Path, Path]:
     if ca_cert.exists() and ca_key.exists():
         return ca_cert, ca_key
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Rudra Gallery AI Local CA"),
-                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Rudra Gallery AI (this Mac only)")])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"{APP_NAME} Local CA"),
+                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, APP_NAME)])
     now = dt.datetime.now(dt.timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number())

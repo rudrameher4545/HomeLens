@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Rudra Gallery Android app (APK) with the Android SDK on this Mac, no Gradle needed.
+# Builds the HomeLens Android app (APK) with the Android SDK on this Mac, no Gradle needed.
 # The gallery's local CA *public* certificate is copied in so the app trusts your Mac's HTTPS.
 # The CA private key is never read. The signing key is created once and kept outside the project.
 set -euo pipefail
@@ -49,7 +49,7 @@ if [ ! -f "$KEYDIR/signing.keystore" ]; then
   umask 077
   openssl rand -hex 24 > "$KEYDIR/keystore-password.txt"
   "$JDK/bin/keytool" -genkeypair -keystore "$KEYDIR/signing.keystore" -alias gallery -keyalg RSA -keysize 3072 \
-    -validity 10000 -dname "CN=Rudra Gallery (personal)" \
+    -validity 10000 -dname "CN=HomeLens (personal)" \
     -storepass "$(cat "$KEYDIR/keystore-password.txt")" -keypass "$(cat "$KEYDIR/keystore-password.txt")" >/dev/null 2>&1
 fi
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"

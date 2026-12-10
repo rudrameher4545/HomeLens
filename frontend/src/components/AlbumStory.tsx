@@ -55,7 +55,7 @@ export default function AlbumStory({ albumId, close }: { albumId: number; close:
               <dt className="text-muted">People</dt><dd>{info.people.join(', ') || 'No named people'}</dd>
             </dl>
           )}
-          {options.data && !options.data.claude && <p className="mt-3 text-sm text-muted">Set ANTHROPIC_API_KEY on your Mac to enable Claude.</p>}
+          {options.data && !options.data.claude && <p className="mt-3 text-sm text-muted">Set ANTHROPIC_API_KEY on your host device to enable Claude.</p>}
           <Button variant="primary" className="mt-4" disabled={!info?.photo_count || !options.data?.claude || generate.isPending}
             onClick={() => { if (preview.data) generate.mutate(preview.data.preview_key) }}>
             {generate.isPending ? 'Drafting…' : 'Send metadata and draft story'}

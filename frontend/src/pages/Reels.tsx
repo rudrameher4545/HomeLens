@@ -194,7 +194,7 @@ export default function ReelsPage() {
           <button className={btn} onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'} title="Sound (m)">{muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>
         </div>
         {tools && !tools.ffmpeg && (
-          <div className="mx-auto w-fit text-[12px] text-white/75 bg-white/10 rounded-full px-3 py-1">Install ffmpeg on the Mac for video previews and dates</div>
+          <div className="mx-auto w-fit text-[12px] text-white/75 bg-white/10 rounded-full px-3 py-1">Install ffmpeg on your host device for video previews and dates</div>
         )}
       </div>
 

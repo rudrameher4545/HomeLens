@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rudra Gallery AI - install on macOS Apple Silicon.
+# HomeLens - install on macOS Apple Silicon.
 set -euo pipefail
 cd "$(dirname "$0")"
 echo "==> Checking platform"

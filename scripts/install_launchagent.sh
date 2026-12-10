@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Optional: start Rudra Gallery AI automatically at login (per-user LaunchAgent, no root needed).
+# Optional: start HomeLens automatically at login (per-user LaunchAgent, no root needed).
 #   scripts/install_launchagent.sh          install + load
 #   scripts/install_launchagent.sh remove   unload + delete
 set -euo pipefail

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start Rudra Gallery AI in the background. Keeps the Mac from idle-sleeping (display may still sleep)
+# Start HomeLens in the background. Keeps the Mac from idle-sleeping (display may still sleep)
 # only while the server runs.  Usage: ./start.sh [--foreground]
 set -euo pipefail
 cd "$(dirname "$0")"

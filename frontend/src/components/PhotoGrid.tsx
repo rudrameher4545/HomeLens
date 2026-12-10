@@ -2,12 +2,13 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence } from 'framer-motion'
 import { Check, ChevronDown, Grid2x2, Heart, LayoutGrid, Loader2, Minus, Play, Plus } from 'lucide-react'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, qs, thumbUrl, type ImageItem, type Page } from '../lib/api'
 import { tick } from '../lib/haptics'
 import { cn, dayKey, fmtClock, fmtDay } from '../lib/utils'
 import SelectionBar from './SelectionBar'
-import Viewer from './Viewer'
+
+const Viewer = lazy(() => import('./Viewer'))
 
 export type GridParams = Record<string, string | number | boolean | undefined | null | (string | number)[]>
 type Mode = 'justified' | 'square'
@@ -365,18 +366,20 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
       <AnimatePresence>
         {selecting && <SelectionBar ids={[...selected]} onDone={clearSel} trashMode={trashMode} onChanged={refresh} />}
       </AnimatePresence>
-      <AnimatePresence>
-        {viewer !== null && items[viewer] && (
-          <Viewer
-            items={items}
-            index={viewer}
-            onIndex={setViewer}
-            onClose={() => setViewer(null)}
-            onNeedMore={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}
-            trashMode={trashMode}
-          />
-        )}
-      </AnimatePresence>
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {viewer !== null && items[viewer] && (
+            <Viewer
+              items={items}
+              index={viewer}
+              onIndex={setViewer}
+              onClose={() => setViewer(null)}
+              onNeedMore={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}
+              trashMode={trashMode}
+            />
+          )}
+        </AnimatePresence>
+      </Suspense>
     </div>
   )
 }

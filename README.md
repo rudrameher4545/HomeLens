@@ -1,6 +1,8 @@
 # HomeLens
 
-**Find the photo you remember in the folders you already have.** HomeLens runs a private photo and video gallery on an Apple Silicon Mac. Add a folder or an external drive, then find photos by person, scene, place, or date. Browse from the Mac or from a phone on the same Wi-Fi. The running app is named **Rudra Gallery AI**.
+**Find the photo you remember in the folders you already have.** HomeLens is a local photo and video gallery. Search by person, scene, place, or date, and edit a copy while your originals stay intact.
+
+**[Watch the 90-second demo](https://github.com/rudrameher4545/HomeLens/raw/refs/heads/main/docs/demo/homelens-demo.mp4)** (captioned MP4) · [Read the walkthrough](#90-second-demo)
 
 ![HomeLens running its offline scene search for a cup of coffee, with ranked photo results](docs/demo/scene-search.png)
 
@@ -8,13 +10,13 @@
 
 ## Why HomeLens
 
-A folder tree is good at telling you where you saved an image. It can’t answer “Where are the photos of Maa in Goa?” or “Which shots have a cup of coffee?” HomeLens indexes the same files where they already live. Face grouping, scene ranking, maps, memories, and editing run on the Mac after setup. The Mac can serve the same library to other devices over local HTTPS, and originals stay byte-for-byte untouched.
+A folder tree is good at telling you where you saved an image. It can’t answer “Where are the photos of Maa in Goa?” or “Which shots have a cup of coffee?” HomeLens indexes the same files where they already live. Face grouping, scene ranking, maps, memories, and editing run on your host device after setup. Your originals stay byte-for-byte untouched.
 
-> Claude dimaag hai, photos kabhi nahi dekhta. Claude interprets approved text. The Mac finds and displays the photos.
+> Claude dimaag hai, photos kabhi nahi dekhta. Claude interprets approved text. HomeLens finds and displays the photos locally.
 
 ## Quick start
 
-You need an **Apple Silicon Mac**, Git, Homebrew, and Node.js 22.12 or later. The first install uses the internet to fetch dependencies and models. The installer provisions Python 3.12 with uv, builds React, installs the face and scene models, and initializes SQLite.
+The host device needs **macOS on Apple Silicon**, Git, Homebrew, and Node.js 22.12 or later. The first install uses the internet to fetch dependencies and models. The installer provisions Python 3.12 with uv, builds React, installs the face and scene models, and initializes SQLite.
 
 ```bash
 brew install uv node
@@ -24,15 +26,15 @@ cd HomeLens
 ./start.sh
 ```
 
-1. Open the **Desktop** URL printed by `start.sh` (default [http://localhost:8080](http://localhost:8080/)). Create the owner password from the Mac.
+1. Open the **Desktop** URL printed by `start.sh` (default [http://localhost:8080](http://localhost:8080/)). Create the owner password on your host device.
 2. Go to **Settings → Library folders → Add folder or drive…**. Select a photo folder or a connected external drive. Use **Type a path** if the folder is easier to reach by its full path.
 3. Watch scanning and indexing in **Overview**. Photos appear as they are scanned. Scene search and face suggestions fill in as the background jobs finish.
 4. Optionally run `brew install ffmpeg` for better video thumbnails and metadata.
 
-You can generate a small sample library after installation. Add **RudraGalleryDemo** in Settings and try `a cup of coffee`, `a cat`, or `an astronaut` in **Search → Scenes**.
+You can generate a small sample library after installation. Add **HomeLensDemo** in Settings and try `a cup of coffee`, `a cat`, or `an astronaut` in **Search → Scenes**.
 
 ```bash
-.venv/bin/python scripts/make_demo_library.py "$HOME/RudraGalleryDemo" --synthetic 12
+.venv/bin/python scripts/make_demo_library.py "$HOME/HomeLensDemo" --synthetic 12
 ```
 
 ## 90-second demo
@@ -54,9 +56,9 @@ Screenshots are from the running app with a separate sample library. Map coordin
 
 ### Optional Claude demo
 
-Set `ANTHROPIC_API_KEY` in the local `.env` and run `./restart.sh`. You can set `RG_CLAUDE_MODEL` to override the default model.
+Set `ANTHROPIC_API_KEY` in `.env` on your host device and run `./restart.sh`. You can set `RG_CLAUDE_MODEL` to override the default model.
 
-1. **Search → Ask Claude**. Try `2023 mein Goa mein maa ke saath hasti hui photos`, then approve the text submission. Claude returns candidate filters for **Maa**, **Goa**, **2023**, and **Smiling**. The Mac resolves the name and queries the local index. Seed the demo with a named face and matching photo metadata before presenting.
+1. **Search → Ask Claude**. Try `2023 mein Goa mein maa ke saath hasti hui photos`, then approve the text submission. Claude returns candidate filters for **Maa**, **Goa**, **2023**, and **Smiling**. HomeLens resolves the name and queries the local index. Seed the demo with a named face and matching photo metadata before presenting.
 2. **Albums → open a populated album → Draft album story**. Review the date range, approximate places, named people, and photo count in the preview. Approve the request, edit the draft, then select **Save to album**.
 
 ## Feature guide
@@ -83,9 +85,9 @@ Optional **Export to ChatGPT** is separate from Claude. Set `RG_CHATGPT_EXPORT=1
 
 ```mermaid
 flowchart LR
-    Desktop["Browser on the Mac"]
+    Desktop["Browser on your device"]
     Phone["Phone browser or Android app"]
-    subgraph Mac["Apple Silicon Mac"]
+    subgraph Host["Host device: macOS on Apple Silicon"]
         Web["FastAPI serves React and the JSON API"]
         Files["Original photo and video folders"]
         Worker["Background scanner and persistent jobs"]
@@ -102,29 +104,29 @@ flowchart LR
     Phone <-->|Optional local Wi-Fi HTTPS| Web
 ```
 
-The scanner reads EXIF dates and GPS, hashes files for duplicates, and builds previews. The worker runs SCRFD face detection and ArcFace embedding through ONNX Runtime with a Core ML provider or CPU fallback. It groups unknown faces, suggests matches using confirmed labels, and stores the results locally. A separate discovery job runs MobileCLIP scene indexing and OpenCV smile estimates. Scene search encodes the typed query on the Mac and ranks image vectors by cosine similarity.
+The scanner reads EXIF dates and GPS, hashes files for duplicates, and builds previews. The worker runs SCRFD face detection and ArcFace embedding through ONNX Runtime with a Core ML provider or CPU fallback. It groups unknown faces, suggests matches using confirmed labels, and stores the results locally. A separate discovery job runs MobileCLIP scene indexing and OpenCV smile estimates. Scene search encodes the typed query on your host device and ranks image vectors by cosine similarity.
 
 ### What Claude sees
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant Mac as HomeLens on the Mac
+    participant Host as HomeLens on your device
     participant Claude as Anthropic Messages API
-    User->>Mac: Approve a search query or an album preview
+    User->>Host: Approve a search query or an album preview
     alt Search query
-        Mac->>Claude: Submitted query text
-        Claude-->>Mac: Candidate person, place, year, expression
-        Mac->>Mac: Resolve names and search the SQLite catalog
-        Mac-->>User: Matched photos and filters
+        Host->>Claude: Submitted query text
+        Claude-->>Host: Candidate person, place, year, expression
+        Host->>Host: Resolve names and search the SQLite catalog
+        Host-->>User: Matched photos and filters
     else Album story
-        Mac->>Claude: Approved dates, places, names and photo count
-        Claude-->>Mac: Draft title and story
-        Mac-->>User: Editable draft for review and saving
+        Host->>Claude: Approved dates, places, names and photo count
+        Claude-->>Host: Draft title and story
+        Host-->>User: Editable draft for review and saving
     end
 ```
 
-The outbound gallery data in these two calls is the text shown for approval. Images, thumbnails, and face vectors stay on the Mac. [Architecture, file safety, and recognition rules](docs/ARCHITECTURE.md)
+The outbound gallery data in these two calls is the text shown for approval. Images, thumbnails, and face vectors stay on your host device. [Architecture, file safety, and recognition rules](docs/ARCHITECTURE.md)
 
 ## Measured results
 
@@ -141,13 +143,15 @@ Recorded on an Apple M4 with 16 GB RAM.
 
 The 50,000-row measurement uses synthetic data. The clustering score applies to the sampled dataset. The offline capture uses loopback Chrome, and Claude flows were checked separately against fixtures. Physical phone Wi-Fi and recognition accuracy on a private library remain unmeasured. [Methods and raw results](docs/BENCHMARKS.md) · [Network capture](docs/evidence/offline-network.png)
 
-## Phone and tablet access
+## Experimental phone and tablet access
 
-1. Connect the phone and Mac to the same Wi-Fi. On the Mac, open **Settings → Wi-Fi access from phone & tablet → Generate** to create the local certificate authority and server certificate.
+Local HTTPS and APK signing have been verified. Physical phone access and Android runtime behavior are pending validation. Use the browser on your host device for the demo.
+
+1. Connect your phone and host device to the same Wi-Fi. On your host device, open **Settings → Wi-Fi access from phone & tablet → Generate** to create the local certificate authority and server certificate.
 2. Download the public `rootCA.pem` from Settings and install it on each device. On iPhone or iPad, install the downloaded profile and enable full trust under **Settings → General → About → Certificate Trust Settings**. On Android, install it as a CA certificate under **Security → Encryption & credentials**. Menu names vary by device.
-3. Enable **Use HTTPS** and **Allow Wi-Fi devices**, then run `./restart.sh`. Scan the printed QR code and sign in with the same owner password. The Mac needs to be awake for phones to reach it.
+3. Enable **Use HTTPS** and **Allow Wi-Fi devices**, then run `./restart.sh`. Scan the printed QR code and sign in with the same owner password. Your host device needs to stay awake.
 
-For the optional Android 10+ wrapper, install Android SDK build tools and a JDK, generate the gallery CA, and run `./android/build_apk.sh` on the Mac. Open the gallery on the phone, then go to **Settings → Android app → Get app**. If you replace the gallery CA, rebuild the APK. Keep the signing key under the gallery data directory to install future updates over the existing app.
+For the optional Android 10+ wrapper, install Android SDK build tools and a JDK, generate the gallery CA, and run `./android/build_apk.sh` on your host device. Open the gallery on the phone, then go to **Settings → Android app → Get app**. If you replace the gallery CA, rebuild the APK. Keep the signing key under the gallery data directory to install future updates over the existing app.
 
 ## Operation and troubleshooting
 
@@ -157,10 +161,12 @@ For the optional Android 10+ wrapper, install Android SDK build tools and a JDK,
 | Server fails to start | Run `./start.sh --foreground` with the server stopped. Check `logs/stdout.log` in the app data directory. |
 | Scene search says models are missing | Rerun `./install.sh`, then restart. For an existing install, `.venv/bin/python scripts/install_mobileclip.py` verifies or fetches the scene models. |
 | An external drive is offline | Reconnect it. Cached previews remain visible while the originals are unavailable. Sync resumes when the drive comes back. |
-| Phone cannot connect | Check the Mac is awake, the phone is on the same Wi-Fi, and the firewall allows incoming Python connections. If the Mac’s IP changed, regenerate the server certificate and restart. |
+| Phone cannot connect | Check that your host device is awake, both devices are on the same Wi-Fi, and the firewall allows incoming Python connections. If the host’s IP changed, regenerate the server certificate and restart. |
 | Need the data directory | The default is `~/Library/Application Support/RudraGalleryAI`. Set `RG_DATA_DIR` in `.env` to override it. It holds the database, face data, previews, models, certificates, logs, and backups. Keep it on private storage. |
 
-`start.sh` keeps the Mac awake while the server runs by default. Set `RG_KEEP_AWAKE=0` to turn that off. To start the app when you sign in to macOS, run `scripts/install_launchagent.sh`. Remove it with `scripts/install_launchagent.sh remove`.
+`start.sh` keeps your host device awake while the server runs by default. Set `RG_KEEP_AWAKE=0` to turn that off. To start the app when you sign in to macOS, run `scripts/install_launchagent.sh`. Remove it with `scripts/install_launchagent.sh remove`.
+
+Existing installations keep their catalog, certificates, and saved local addresses during the HomeLens upgrade. Run `./install.sh` and `./restart.sh` to update the web app. Rebuild the Android wrapper for the new launcher label.
 
 ## Development and credits
 
