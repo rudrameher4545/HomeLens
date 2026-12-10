@@ -1,4 +1,6 @@
-# Rudra Gallery AI
+# HomeLens · Hackathon submission
+
+The running app is named **Rudra Gallery AI**. The [main README](../README.md#90-second-demo) has the timed walkthrough, setup commands, and screenshots from the running app.
 
 **Original photos are never modified.** Rudra Gallery indexes folders in place on your Mac. Local edits produce a separate JPEG copy.
 
@@ -37,4 +39,5 @@ Earlier Git commits credit Claude Opus, and the repository includes a Claude Cod
 - Offline world outlines from [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/), public domain.
 - Approximate place lookup from [GeoNames](https://www.geonames.org/export/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled data retains city, administrative region and country labels from the December 9, 2026 snapshot. The lookup uses nearby cities within roughly 75 km.
 - Scene encoders from [Apple MobileCLIP](https://huggingface.co/apple/coreml-mobileclip). Tokenizer vocabulary and byte-pair merges from [OpenAI CLIP](https://github.com/openai/CLIP).
+- README captures use Rachel Michetti’s CC0 coffee photo from the [scikit-image sample library](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.coffee) and the repository’s demo fixtures. Demo GPS coordinates were added for the walkthrough.
 - The clustering sample uses [Labeled Faces in the Wild](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_lfw_people.html). The evidence contains aggregate results.

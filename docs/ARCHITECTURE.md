@@ -6,18 +6,24 @@ FastAPI (Uvicorn) serves the JSON API under `/api/*` and the built React app on 
 
 ```mermaid
 flowchart TD
-    Folders[Allowlisted folders] -->|Read originals| Scan[Scan files and EXIF]
-    Scan --> Previews[WebP thumbnails]
-    Scan --> Catalog[(SQLite catalog and jobs)]
-    Catalog --> Faces[SCRFD detection and ArcFace embeddings]
-    Catalog --> Scenes[MobileCLIP image embeddings and OpenCV smile estimates]
-    Faces --> Match[Recognize named people and cluster unknown faces]
-    Match --> Results[People and review queues]
-    Scenes --> Discovery[Scene search and smile filters]
-    Catalog --> Views[Photos, duplicates, map and memories]
+    Folders["Allowlisted folders"] -->|Read originals| Scan["Scan job: EXIF, SHA-256 and perceptual hash"]
+    Scan -->|Write WebP| Cache["Preview and face crop cache"]
+    Scan -->|Save file records| DB[("SQLite")]
+    Scan -->|Queue| Face["Faces job: SCRFD and ArcFace"]
+    Scan -->|Queue| Discover["Discovery job: MobileCLIP, places and smiles"]
+    Face -->|Save boxes and embeddings| DB
+    Face -->|Write crops| Cache
+    Face -->|Queue when faces were processed| Recognize["Recognition job: score against confirmed references"]
+    Face -->|Queue when faces were processed| Discover
+    Recognize -->|Save assignments| DB
+    Recognize -->|Queue| Cluster["Cluster job: group remaining unknown faces"]
+    Cluster -->|Save groups| DB
+    Discover -->|Save scene vectors, place labels and smile estimates| DB
+    DB -->|Read results| API["Gallery, search, map and review APIs"]
+    Cache -->|Serve previews| API
 ```
 
-Map and Memories query metadata in the catalog. Scene queries use MobileCLIP's local text encoder and rank the indexed image vectors by cosine similarity. Face inference uses ONNX Runtime with Core ML or a CPU fallback.
+The arrows between jobs show queue relationships. The worker claims jobs from SQLite and prioritizes scans, faces, recognition, and clustering ahead of discovery. Map and Memories query metadata in the catalog. Scene queries use MobileCLIP's local text encoder and rank the indexed image vectors by cosine similarity. Face inference uses ONNX Runtime with Core ML or a CPU fallback.
 
 ## Decisions
 
@@ -80,7 +86,7 @@ distributions from the owner's confirmed labels (leave-one-out, same top-3 scori
 `images` (one row per file under a root; `missing_since`, `trashed_at`, `face_status`, `face_model`), `folders`,
 `faces`, `face_embeddings` (model id, preprocess, dim, float32 blob), `people`, `face_assignments`
 (confirmed | auto | suggested), `person_reference_faces`, `rejected_matches`, `albums`/`album_images`, `favorites`,
-`tags`/`image_tags`/`person_tags`, `processing_jobs`, `settings`, `users`, `sessions`, `audit_log`, `schema_version`.
+`tags`/`image_tags`/`person_tags`, `scene_embeddings`, `processing_jobs`, `settings`, `users`, `sessions`, `audit_log`, `schema_version`.
 Foreign keys with cascades keep referential integrity. Model upgrades: embeddings carry `model_id`; queries load only
 the current model's vectors, so mixing is impossible; re-index by resetting `face_status`.
 

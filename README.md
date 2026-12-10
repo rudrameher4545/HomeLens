@@ -1,173 +1,176 @@
-# Rudra Gallery AI
+# HomeLens
 
-**Original photos are never modified.** Rudra Gallery indexes your library in place on your Mac, and local edits
-download as separate copies. Phones and tablets on your Wi-Fi can browse over encrypted HTTPS.
+**Find the photo you remember in the folders you already have.** HomeLens runs a private photo and video gallery on an Apple Silicon Mac. Add a folder or an external drive, then find photos by person, scene, place, or date. Browse from the Mac or from a phone on the same Wi-Fi. The running app is named **Rudra Gallery AI**.
 
-**“Claude dimaag hai, photos kabhi nahi dekhta.”** Claude is optional. It receives the query text you submit or
-album metadata you approve. The Mac indexes, searches and displays the photos.
+![HomeLens running its offline scene search for a cup of coffee, with ranked photo results](docs/demo/scene-search.png)
 
-See the [submission and demo](docs/SUBMISSION.md) and [benchmark evidence](docs/BENCHMARKS.md).
+[Quick start](#quick-start) · [90-second demo](#90-second-demo) · [Feature guide](#feature-guide) · [How it works](#how-it-works) · [Measured results](#measured-results)
+
+## Why HomeLens
+
+A folder tree is good at telling you where you saved an image. It can’t answer “Where are the photos of Maa in Goa?” or “Which shots have a cup of coffee?” HomeLens indexes the same files where they already live. Face grouping, scene ranking, maps, memories, and editing run on the Mac after setup. The Mac can serve the same library to other devices over local HTTPS, and originals stay byte-for-byte untouched.
+
+> Claude dimaag hai, photos kabhi nahi dekhta. Claude interprets approved text. The Mac finds and displays the photos.
 
 ## Quick start
 
-Use a Mac with Apple Silicon, Git, [uv](https://docs.astral.sh/uv/), and Node.js 22.12 or later. The repository is private, so sign in to GitHub CLI with an account that has access. If you are already signed in, skip `gh auth login`. The first install needs internet access to fetch dependencies and models. `uv` manages Python 3.12. For video metadata and thumbnails, also install `ffmpeg` with `brew install ffmpeg`.
+You need an **Apple Silicon Mac**, Git, Homebrew, and Node.js 22.12 or later. The first install uses the internet to fetch dependencies and models. The installer provisions Python 3.12 with uv, builds React, installs the face and scene models, and initializes SQLite.
 
 ```bash
-brew install gh uv node
-gh auth login
-gh repo clone rudrameher4545/ImageWEB
-cd ImageWEB
+brew install uv node
+git clone https://github.com/rudrameher4545/HomeLens.git
+cd HomeLens
 ./install.sh
 ./start.sh
-open http://localhost:8080
 ```
 
-1. Open the gallery on the Mac and create the owner password. First-run setup is available from the Mac itself.
-2. Go to **Settings → Library folders → Add folder or drive…** and pick a folder of photos or an attached drive.
-3. Open **Overview** to watch scanning and face indexing. **Photos** fills as the scan runs. Face groups and scene search results appear as their background jobs finish.
-4. Open **Name Faces** to label faces and **Review Matches** to confirm or reject suggestions. Open **Search → Scenes** and try a subject you know is in the library. **Map** requires photos with GPS metadata, and **Memories** requires photos from this calendar date in an earlier year.
+1. Open the **Desktop** URL printed by `start.sh` (default [http://localhost:8080](http://localhost:8080/)). Create the owner password from the Mac.
+2. Go to **Settings → Library folders → Add folder or drive…**. Select a photo folder or a connected external drive. Use **Type a path** if the folder is easier to reach by its full path.
+3. Watch scanning and indexing in **Overview**. Photos appear as they are scanned. Scene search and face suggestions fill in as the background jobs finish.
+4. Optionally run `brew install ffmpeg` for better video thumbnails and metadata.
 
-To try the gallery with sample images, run `.venv/bin/python scripts/make_demo_library.py "$HOME/RudraGalleryDemo" --synthetic 12` after installation and add that folder in Settings.
+You can generate a small sample library after installation. Add **RudraGalleryDemo** in Settings and try `a cup of coffee`, `a cat`, or `an astronaut` in **Search → Scenes**.
 
-`install.sh` syncs the locked dependencies, builds React, installs the face models and MobileCLIP-S0 encoders, and migrates SQLite. The full face-model archive is about 288 MB, and MobileCLIP uses about 109 MB. You can rerun `./install.sh` when upgrading and then run `./restart.sh` to use the new build and backfill existing photos.
+```bash
+.venv/bin/python scripts/make_demo_library.py "$HOME/RudraGalleryDemo" --synthetic 12
+```
 
-**Model licence:** the InsightFace `buffalo_l` weights (SCRFD detector, ArcFace recogniser) are licensed for
-non-commercial research use only. This app uses them for private, personal photo organisation.
-MobileCLIP model weights use [Apple's separate model license](https://github.com/apple/ml-mobileclip/blob/main/LICENSE_weights_data).
+## 90-second demo
+
+Index your sample folder before presenting. For **Map**, include photos with EXIF GPS coordinates. For **Memories**, include at least one photo with a capture date matching today’s month and day in an earlier year. The basic sample generator is enough for scene search, faces, duplicate detection, and editing.
+
+| Time | Show | What to look for |
+| --- | --- | --- |
+| 0:00–0:25 | Open **Search → Scenes**, enter `a cup of coffee`, and click **Search offline**. | The indexed library is ranked by visual relevance. Scene search works with Wi-Fi off after setup. |
+| 0:25–0:45 | Open **Map**, select a pin, then open **Memories**. | A pin opens photos in its area. On this day uses past capture dates. |
+| 0:45–1:05 | Open **Name Faces**, name a sample astronaut face, and open that person in **People**. | A user-confirmed label becomes a local reference. **Review Matches** is where suggestions can be confirmed or rejected. |
+| 1:05–1:30 | Open a photo, choose **Edit**, apply **Brighten**, and choose **Download copy**. | The browser downloads a separate JPEG. The source file stays intact. |
+
+| Offline map | Local photo editor |
+| --- | --- |
+| ![HomeLens offline map showing a selected sample GPS pin and its matching photo](docs/demo/offline-map.png) | ![HomeLens photo editor showing the brightness, contrast, and saturation controls](docs/demo/local-editor.png) |
+
+Screenshots are from the running app with a separate sample library. Map coordinates in the screenshots were added for the demo. [Submission notes and credits](docs/SUBMISSION.md)
+
+### Optional Claude demo
+
+Set `ANTHROPIC_API_KEY` in the local `.env` and run `./restart.sh`. You can set `RG_CLAUDE_MODEL` to override the default model.
+
+1. **Search → Ask Claude**. Try `2023 mein Goa mein maa ke saath hasti hui photos`, then approve the text submission. Claude returns candidate filters for **Maa**, **Goa**, **2023**, and **Smiling**. The Mac resolves the name and queries the local index. Seed the demo with a named face and matching photo metadata before presenting.
+2. **Albums → open a populated album → Draft album story**. Review the date range, approximate places, named people, and photo count in the preview. Approve the request, edit the draft, then select **Save to album**.
+
+## Feature guide
+
+| I want to… | Where to go and what to do |
+| --- | --- |
+| Browse photos and videos | **Photos** shows the indexed gallery. Open an item for the full viewer, photo info, original download, or faces in that photo. **Reels** browses videos. |
+| Keep a collection or find recent items | Use the heart to save **Favorites**, open **Recently Added** for new imports, or select photos and add them to an **Album**. Albums reference files in place. |
+| Find a person or group | Name faces under **Name Faces**. Open **Search → Library** and select one or more people. Multiple selections match photos containing everyone selected. **Only these people** excludes photos with other significant faces, including unnamed ones. |
+| Review recognition | In **Review Matches**, confirm or reject suggestions. **People** lets you manage profiles and merge duplicate profiles. Automatic assignment starts off and is available after owner calibration in **Overview**. |
+| Narrow results by metadata | **Search → Library** looks up names, files, folders, albums, and tags. Use **Filters** for dates, album, file type, minimum width, and people. |
+| Find a scene from a description | **Search → Scenes → Search offline**. Try a subject or an activity. Results are ranked by similarity, so weaker results may also appear. |
+| Explore by location or date | **Map** uses EXIF GPS coordinates and bundled map data. Select a pin for photos in the area. **Memories → On this day** uses capture dates from prior years. |
+| Find duplicates and clean up | **Duplicates → Exact** groups byte-identical files, while **Similar** groups visually close photos. **Trash** hides items from the gallery and offers restore. |
+| Edit or export an image | Open a photo and choose **Edit** for brightness, contrast, saturation, and rotation. **Download copy** produces a separate JPEG up to 4096 px per side without source EXIF. **Download original** retrieves the source file. |
+| See indexing progress or recover a job | **Overview** shows worker activity, progress, errors, and the face engine. It also exposes pause, resume, and thumbnail cache controls. **Folders** browses the indexed structure. |
+| Back up the catalog or manage face data | **Settings → Data, backup & privacy** offers SQLite backup and restore, metadata and label export, and face-data deletion. Older backups retain face data. |
+
+Optional **Export to ChatGPT** is separate from Claude. Set `RG_CHATGPT_EXPORT=1` in `.env`, restart, and open **Edit → Export to ChatGPT**. If you attach or share the photo to ChatGPT, you are sending that image to an external service.
 
 ## How it works
 
+### From files to gallery
+
 ```mermaid
 flowchart LR
-    Mac[Mac browser] <-->|Local HTTP or HTTPS| API
-    Phone[Phone browser or Android app] <-->|Optional Wi-Fi HTTPS| API
-    subgraph Host[Gallery Mac]
-        API[FastAPI serves React and the API]
-        Originals[Photo and video folders]
-        Worker[Background scan and indexing]
-        DB[(SQLite catalog and job queue)]
-        Cache[Thumbnails and face crops]
-        Originals -->|Read files and EXIF| Worker
-        Worker -->|Face and scene analysis on Mac| DB
-        Worker --> Cache
-        API <-->|Queries and job requests| DB
-        Cache --> API
-        Originals -->|Read on request| API
+    Desktop["Browser on the Mac"]
+    Phone["Phone browser or Android app"]
+    subgraph Mac["Apple Silicon Mac"]
+        Web["FastAPI serves React and the JSON API"]
+        Files["Original photo and video folders"]
+        Worker["Background scanner and persistent jobs"]
+        Catalog[("SQLite catalog, labels and indexes")]
+        Cache["WebP previews and face crops"]
+        Files -->|Read files and EXIF| Worker
+        Files -->|Read an original on request| Web
+        Worker <-->|Claim jobs and save results| Catalog
+        Worker -->|Build| Cache
+        Cache -->|Serve previews| Web
+        Web <-->|Query index and queue work| Catalog
     end
-    API -.->|Approved query text or album metadata| Claude[Optional Claude API]
+    Desktop <-->|Local HTTP or HTTPS| Web
+    Phone <-->|Optional local Wi-Fi HTTPS| Web
 ```
 
-The worker reads originals in place, builds previews and records dates, GPS coordinates and duplicate hashes. It runs local face recognition and MobileCLIP scene indexing, then stores results in SQLite. FastAPI serves the React interface and looks up photos in that index. The offline map uses bundled data and the photos' own GPS coordinates. Local editing downloads a separate file. See [Architecture](docs/ARCHITECTURE.md) for the recognition rules, security boundaries and recovery behavior.
+The scanner reads EXIF dates and GPS, hashes files for duplicates, and builds previews. The worker runs SCRFD face detection and ArcFace embedding through ONNX Runtime with a Core ML provider or CPU fallback. It groups unknown faces, suggests matches using confirmed labels, and stores the results locally. A separate discovery job runs MobileCLIP scene indexing and OpenCV smile estimates. Scene search encodes the typed query on the Mac and ranks image vectors by cosine similarity.
 
-## Search, memories and editing
+### What Claude sees
 
-- **Search → Scenes** ranks photos for descriptions like “sunset”, “birthday cake” or “dog” with both MobileCLIP
-  encoders running in Core ML on the Mac. The background worker indexes new and existing photos. The same worker
-  estimates smiles on detected faces using OpenCV.
-- **Map** uses EXIF GPS coordinates and a bundled Natural Earth outline. Approximate city, region and country
-  labels come from a bundled GeoNames snapshot. **Memories** shows photos captured on today's date in earlier years.
-- **Edit photo** adjusts brightness, contrast and saturation. Rotate updates the gallery view. Download creates a
-  separate JPEG without the source EXIF metadata.
-- To enable **Ask Claude** and **Draft album story**, set `ANTHROPIC_API_KEY` (optionally `RG_CLAUDE_MODEL`) in
-  `.env` and restart. Each action requests approval before sending text. Name a face **Maa** in People to resolve
-  queries about her locally. Review and edit album drafts before saving them.
-- Optional ChatGPT photo export is independent of Claude. Set `RG_CHATGPT_EXPORT=1` in `.env` and restart to
-  make **Export to ChatGPT** available from the editor. Sharing a photo to ChatGPT can disclose the photo.
-
-## Start / stop
-
-```bash
-./start.sh
+```mermaid
+sequenceDiagram
+    actor User
+    participant Mac as HomeLens on the Mac
+    participant Claude as Anthropic Messages API
+    User->>Mac: Approve a search query or an album preview
+    alt Search query
+        Mac->>Claude: Submitted query text
+        Claude-->>Mac: Candidate person, place, year, expression
+        Mac->>Mac: Resolve names and search the SQLite catalog
+        Mac-->>User: Matched photos and filters
+    else Album story
+        Mac->>Claude: Approved dates, places, names and photo count
+        Claude-->>Mac: Draft title and story
+        Mac-->>User: Editable draft for review and saving
+    end
 ```
 
-```bash
-./stop.sh
-```
+The outbound gallery data in these two calls is the text shown for approval. Images, thumbnails, and face vectors stay on the Mac. [Architecture, file safety, and recognition rules](docs/ARCHITECTURE.md)
 
-```bash
-./restart.sh
-```
+## Measured results
 
-`start.sh` prints the desktop URL, data folder, model status and configured folders. When Wi-Fi access is enabled, it also prints a QR code. Use the printed URL if you changed the port or enabled HTTPS. On startup problems, run `./start.sh --foreground` while the gallery is stopped, or check `logs/stdout.log` in the data folder. If a folder cannot be read, verify the drive is mounted and macOS grants your terminal access to the folder.
+Recorded on an Apple M4 with 16 GB RAM.
 
-Optional auto-start at login: `scripts/install_launchagent.sh` (remove with `scripts/install_launchagent.sh remove`).
+| Check | Observed |
+| --- | --- |
+| Demo library of 413 files | **29.8 s** scan, **20.9 s** face indexing, **2.1 s** scene and expression indexing. The fixture had 411 valid images and two deliberately corrupt files. |
+| Warm offline scene search | **8.11 ms p95** across 20 demo-library queries, including Core ML text encoding. |
+| 50,000 synthetic image rows and scene vectors | **0.67 ms p95** for the first 200 gallery rows and **113.56 ms p95** to rank scene vectors. |
+| Clustering on 120 LFW photos from 10 identities | **90.46% pairwise F1**, with 100% pairwise precision and 82.58% recall on that sample. |
+| Small faces on a 160-image WIDER FACE sample | Recall for 24–47 px faces rose from **75.00% to 79.17%** with a selective second pass at 1280 px. Detection latency rose from 8.99 ms to 33.08 ms p95. |
+| Desktop and phone-width offline Chrome capture | **0 external browser requests** and **0 external Python socket or DNS events** during scene search, map selection, memories, and JPEG export. |
 
-### Keeping the Mac awake
+The 50,000-row measurement uses synthetic data. The clustering score applies to the sampled dataset. The offline capture uses loopback Chrome, and Claude flows were checked separately against fixtures. Physical phone Wi-Fi and recognition accuracy on a private library remain unmeasured. [Methods and raw results](docs/BENCHMARKS.md) · [Network capture](docs/evidence/offline-network.png)
 
-`start.sh` runs `caffeinate -i -w <server pid>`: it prevents *idle system sleep* only while the server runs; the
-**display can still turn off**. Set `RG_KEEP_AWAKE=0` in `.env` to disable. Closing the lid still sleeps a MacBook
-unless it is connected to power and an external display; when the Mac sleeps, phones cannot reach the library.
+## Phone and tablet access
 
-## Where things live
+1. Connect the phone and Mac to the same Wi-Fi. On the Mac, open **Settings → Wi-Fi access from phone & tablet → Generate** to create the local certificate authority and server certificate.
+2. Download the public `rootCA.pem` from Settings and install it on each device. On iPhone or iPad, install the downloaded profile and enable full trust under **Settings → General → About → Certificate Trust Settings**. On Android, install it as a CA certificate under **Security → Encryption & credentials**. Menu names vary by device.
+3. Enable **Use HTTPS** and **Allow Wi-Fi devices**, then run `./restart.sh`. Scan the printed QR code and sign in with the same owner password. The Mac needs to be awake for phones to reach it.
 
-| What | Where |
-|---|---|
-| Originals | Your folders — read-only to the app, never modified |
-| Database, thumbnails, face crops, models, certificates, logs, backups | `~/Library/Application Support/RudraGalleryAI` (`RG_DATA_DIR`), mode 700 |
+For the optional Android 10+ wrapper, install Android SDK build tools and a JDK, generate the gallery CA, and run `./android/build_apk.sh` on the Mac. Open the gallery on the phone, then go to **Settings → Android app → Get app**. If you replace the gallery CA, rebuild the APK. Keep the signing key under the gallery data directory to install future updates over the existing app.
 
-The data folder contains biometric data (face embeddings, labels). Keep it on the internal disk and out of
-cloud-synced folders. Backups in `backups/` also contain face data.
+## Operation and troubleshooting
 
-## Phone & tablet access (Wi-Fi)
+| Situation | What to do |
+| --- | --- |
+| Start, stop, or restart | Run `./start.sh`, `./stop.sh`, or `./restart.sh` from the repo. Use the printed URL, especially after enabling HTTPS or changing the port. |
+| Server fails to start | Run `./start.sh --foreground` with the server stopped. Check `logs/stdout.log` in the app data directory. |
+| Scene search says models are missing | Rerun `./install.sh`, then restart. For an existing install, `.venv/bin/python scripts/install_mobileclip.py` verifies or fetches the scene models. |
+| An external drive is offline | Reconnect it. Cached previews remain visible while the originals are unavailable. Sync resumes when the drive comes back. |
+| Phone cannot connect | Check the Mac is awake, the phone is on the same Wi-Fi, and the firewall allows incoming Python connections. If the Mac’s IP changed, regenerate the server certificate and restart. |
+| Need the data directory | The default is `~/Library/Application Support/RudraGalleryAI`. Set `RG_DATA_DIR` in `.env` to override it. It holds the database, face data, previews, models, certificates, logs, and backups. Keep it on private storage. |
 
-LAN access is **off by default** and requires HTTPS, so private photos never cross Wi-Fi unencrypted.
+`start.sh` keeps the Mac awake while the server runs by default. Set `RG_KEEP_AWAKE=0` to turn that off. To start the app when you sign in to macOS, run `scripts/install_launchagent.sh`. Remove it with `scripts/install_launchagent.sh remove`.
 
-1. On the Mac: **Settings → Wi-Fi access → Generate** certificate. This creates a private certificate authority
-   that exists only on your Mac, plus a server certificate for your Mac's IP and `rudra-gallery.local`.
-2. Install the CA on each device once:
-   - **iPhone/iPad:** download `rootCA.pem` in Settings on the Mac, AirDrop it to the phone, open *Settings → Profile
-     Downloaded → Install*, then enable it in *Settings → General → About → Certificate Trust Settings*.
-   - **Android:** copy the file to the phone, *Settings → Security → Encryption & credentials → Install a certificate →
-     CA certificate*.
-   - Never tap through a certificate warning instead — install the CA.
-3. Turn on **Use HTTPS** and **Allow Wi-Fi devices**, then `./restart.sh`.
-4. Scan the QR code shown in Settings (or printed by `start.sh`), e.g. `https://192.168.31.41:8080`, and sign in.
-   Add it to the home screen for an app-like experience.
-
-**Tips & troubleshooting**
-- *IP changed?* Routers hand out addresses by DHCP. Reserve one for the Mac (router admin → DHCP reservation /
-  static lease → pick the Mac's MAC address from *System Settings → Wi-Fi → Details*). If it changes anyway, click
-  *Regenerate* and restart. `https://rudra-gallery.local:8080` works on devices that support mDNS (iOS, macOS; many Android
-  browsers do not).
-- *Phone cannot connect:* both devices must be on the same network (not a guest network; disable "AP/client isolation" on
-  the router). On the Mac, *System Settings → Network → Firewall → Options* must allow incoming connections for Python.
-- *External SSD unplugged:* its photos stay in the library with cached previews; originals show "drive offline" and
-  sync resumes automatically when it is reconnected. Nothing is marked deleted.
-- No port forwarding, UPnP or tunnels are used; the app rejects requests from non-private IP addresses and unknown Host
-  headers.
-
-## Android app
-
-`./android/build_apk.sh` builds a small native Android app (about 25 KB, Android 10+) with the Android SDK on
-this Mac; Gradle is not needed. The app opens the gallery full-screen, handles the phone's Back button, and saves
-"Download original" into *Pictures/Rudra Gallery*. It trusts the gallery's own local CA (public certificate only,
-copied in at build time) and refuses any other certificate. Photos are never stored in the app.
-
-- Get it on the phone: open the gallery in the phone's browser, go to **Settings → Android app → Get app**, then
-  allow the install when Android asks.
-- Rebuild after re-generating the HTTPS certificate. The signing key is kept in
-  `~/Library/Application Support/RudraGalleryAI/android/`. Keep it, because Android only accepts updates signed with the same key.
-- The address the app opens can be changed on its start screen. It appears again whenever the Mac can't be reached.
-
-## Development
-
-Run `./start.sh` for the API on the default local HTTP port 8080. In a second terminal, run `cd frontend && npm run dev` and open `http://localhost:5173` for Vite hot reload. The dev proxy targets `http://127.0.0.1:8080`, so use the local HTTP configuration for this workflow.
-
-Tests and checks (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)):
+## Development and credits
 
 ```bash
 .venv/bin/python -m pytest -q
-```
-
-```bash
 (cd frontend && npm run build && npm run lint -- src)
 ```
 
-Evaluate recognition on your own labelled photos (one folder per person, plus `_unknown/`):
+For frontend hot reload, run the gallery on local HTTP port 8080, then run `cd frontend && npm run dev` and open [http://localhost:5173](http://localhost:5173/). The Vite dev server proxies `/api` to the gallery.
 
-```bash
-.venv/bin/python scripts/evaluate_recognition.py /path/to/labelled-set
-```
+HomeLens is a single-owner app. RAW photos are outside the supported formats. InsightFace’s pretrained weights are for non-commercial research use. MobileCLIP uses Apple’s model-weights license. The bundled map and place lookup use Natural Earth and GeoNames. [InsightFace licensing](https://github.com/deepinsight/insightface#license) · [MobileCLIP weights license](https://github.com/apple/ml-mobileclip/blob/main/LICENSE_weights_data) · [Data and model credits](docs/SUBMISSION.md#data-and-model-credits)
 
-Further reading: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/BENCHMARKS.md](docs/BENCHMARKS.md) ·
-[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
+[Submission](docs/SUBMISSION.md) · [Architecture](docs/ARCHITECTURE.md) · [Benchmarks](docs/BENCHMARKS.md) · [Implementation status](IMPLEMENTATION_STATUS.md)
