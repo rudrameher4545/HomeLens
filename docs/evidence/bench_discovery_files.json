@@ -1,0 +1,44 @@
+{
+ "env": {
+  "machine": "arm64",
+  "macos": "27.2.1",
+  "python": "3.12.14",
+  "cpu": "Apple M4",
+  "ram_gb": 16
+ },
+ "results": [
+  {
+   "name": "scan (SHA-256, metadata, thumbnails)",
+   "seconds": 29.765,
+   "status": "online",
+   "new": 411,
+   "changed": 0,
+   "missing": 0,
+   "moved": 0,
+   "errors": 2,
+   "reappeared": 0,
+   "total_seen": 413
+  },
+  {
+   "name": "face detection and embedding",
+   "seconds": 20.923,
+   "processed": 411,
+   "failed": 0
+  },
+  {
+   "name": "MobileCLIP, place and expression indexing",
+   "seconds": 2.073,
+   "scenes": 411,
+   "places": 0,
+   "failed": 0
+  },
+  {
+   "name": "warm scene search (Core ML text + vector rank)",
+   "n": 20,
+   "p50_ms": 7.66,
+   "p95_ms": 8.11,
+   "max_ms": 8.13,
+   "mean_ms": 7.69
+  }
+ ]
+}

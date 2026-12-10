@@ -215,6 +215,29 @@ MIGRATIONS: list[str] = [
     ALTER TABLE images ADD COLUMN poster_status TEXT;                        -- ok | no_ffmpeg | failed (videos)
     CREATE INDEX ix_images_kind_taken ON images(media_kind, taken_at DESC, id DESC);
     """,
+    # ---- v3: offline discovery ---------------------------------------------------
+    """
+    ALTER TABLE images ADD COLUMN latitude REAL GENERATED ALWAYS AS
+        (CASE WHEN json_valid(exif_json) THEN json_extract(exif_json,'$.GPS[0]') END) VIRTUAL;
+    ALTER TABLE images ADD COLUMN longitude REAL GENERATED ALWAYS AS
+        (CASE WHEN json_valid(exif_json) THEN json_extract(exif_json,'$.GPS[1]') END) VIRTUAL;
+    ALTER TABLE images ADD COLUMN place TEXT;
+    ALTER TABLE faces ADD COLUMN smile INTEGER;
+    CREATE INDEX ix_faces_smile_pending ON faces(id) WHERE smile IS NULL;
+    CREATE INDEX ix_images_gps ON images(latitude, longitude) WHERE latitude IS NOT NULL;
+    CREATE TABLE scene_embeddings (
+        image_id INTEGER PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE,
+        sha256 TEXT NOT NULL,
+        vector BLOB
+    );
+    """,
+    # ---- v4: improve detector coverage and retry the old CoreML shape failures ----
+    """
+    ALTER TABLE images ADD COLUMN face_detection_version INTEGER NOT NULL DEFAULT 0;
+    UPDATE images SET face_status='pending', face_attempts=0, face_error=NULL
+    WHERE face_status='failed' AND instr(face_error,'GetStaticOutputShape')>0
+      AND NOT EXISTS (SELECT 1 FROM faces WHERE faces.image_id=images.id);
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -261,10 +284,11 @@ def migrate(engine: Engine, db_path: Path, backups_dir: Path | None = None) -> i
     try:
         cur = raw.cursor()
         for i in range(ver, SCHEMA_VERSION):
-            cur.executescript("BEGIN;" + MIGRATIONS[i] + ";COMMIT;")
-            cur.execute("DELETE FROM schema_version")
-            cur.execute("INSERT INTO schema_version(version) VALUES (?)", (i + 1,))
-            raw.commit()
+            cur.executescript("BEGIN;" + MIGRATIONS[i] + f"""
+                DELETE FROM schema_version;
+                INSERT INTO schema_version(version) VALUES ({i + 1});
+                COMMIT;
+            """)
     finally:
         raw.close()
     return SCHEMA_VERSION

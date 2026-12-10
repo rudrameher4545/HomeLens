@@ -4,10 +4,11 @@ import { ChevronLeft, Clapperboard, Download, Heart, Info, Loader2, Play, Shuffl
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { useBackToClose } from '../components/Viewer'
-import { Dialog, useToast } from '../components/ui'
+import { Dialog } from '../components/ui'
+import { useToast } from '../lib/toast'
 import { api, originalUrl, qs, streamUrl, thumbUrl, type ImageDetail, type ImageItem } from '../lib/api'
 import { tick } from '../lib/haptics'
+import { useBackToClose } from '../lib/useBackToClose'
 import { cn, fmtBytes, fmtClock, fmtDate } from '../lib/utils'
 
 interface ReelsPage {
@@ -46,6 +47,7 @@ export default function ReelsPage() {
     staleTime: 60_000,
   })
   const items = useMemo(() => (q.data?.pages.flatMap((p) => p.items) ?? []).filter((it) => !hidden.has(it.id)), [q.data, hidden])
+  if (items.length && active >= items.length) setActive(items.length - 1)
   const tools = q.data?.pages[0]?.tools
   const cur = items[active]
 
@@ -72,9 +74,6 @@ export default function ReelsPage() {
       cancelAnimationFrame(raf)
     }
   }, [])
-  useEffect(() => {
-    if (active > 0 && active >= items.length && items.length) setActive(items.length - 1)
-  }, [active, items.length])
 
   const goTo = useCallback((i: number) => {
     const el = feedRef.current
@@ -112,6 +111,7 @@ export default function ReelsPage() {
     tick()
     setMuted((m) => !m)
   }, [])
+  const mute = useCallback(() => setMuted(true), [])
 
   // keyboard: ↑/↓ (or j/k) move, m mutes, f favorites, Esc closes
   useEffect(() => {
@@ -162,7 +162,7 @@ export default function ReelsPage() {
                 muted={muted}
                 favorite={isFav(it)}
                 reduce={!!reduce}
-                onMuteBlocked={() => setMuted(true)}
+                onMuteBlocked={mute}
                 onDoubleTap={() => {
                   tick(14)
                   if (!isFav(it)) setFav(it, true)
@@ -261,13 +261,14 @@ const Reel = memo(function Reel({
     const v = ref.current
     if (!v) return
     if (active) {
-      setPaused(false)
       v.play().catch((e: DOMException) => {
         // browsers refuse autoplay with sound until the user has interacted: fall back to muted
         if (e.name === 'NotAllowedError' && !v.muted) {
           onMuteBlocked()
           v.muted = true
           v.play().catch(() => setPaused(true))
+        } else if (e.name !== 'AbortError') {
+          setPaused(true)
         }
       })
     } else {
@@ -292,13 +293,8 @@ const Reel = memo(function Reel({
   const togglePlay = () => {
     const v = ref.current
     if (!v) return
-    if (v.paused) {
-      v.play().catch(() => {})
-      setPaused(false)
-    } else {
-      v.pause()
-      setPaused(true)
-    }
+    if (v.paused) v.play().catch(() => setPaused(true))
+    else v.pause()
   }
 
   // one tap = play/pause, two quick taps = favorite with a heart where you tapped
@@ -340,6 +336,8 @@ const Reel = memo(function Reel({
           playsInline
           preload="auto"
           disablePictureInPicture
+          onPlay={() => setPaused(false)}
+          onPause={() => setPaused(true)}
           onWaiting={() => setWaiting(true)}
           onPlaying={() => setWaiting(false)}
           className={cn('absolute inset-0 h-full w-full bg-transparent', portrait ? 'object-cover sm:object-contain' : 'object-contain')}

@@ -1,0 +1,264 @@
+{
+  "date": "2026-12-09",
+  "browser": "Google Chrome via Playwright",
+  "viewports": [
+    "1360 × 940",
+    "390 × 844"
+  ],
+  "flow": [
+    "MobileCLIP scene search",
+    "EXIF map and pin",
+    "On this day",
+    "Local JPEG export",
+    "Mobile map navigation"
+  ],
+  "browser_requests": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/search",
+      "type": "document"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/index-DZfEk5o8.js",
+      "type": "script"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/index-O7jlkzSC.css",
+      "type": "stylesheet"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/auth/status",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/favicon.svg",
+      "type": "other"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/stats",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/Search-CNDl23rc.js",
+      "type": "script"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/people",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/faces/1/crop",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/discovery/options",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/discovery/semantic",
+      "type": "fetch"
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:18741/api/discovery/semantic",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images?ids=2&sort=relevance&order=asc&limit=200&count=1",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/2/thumb/m?v=1796819722399775663-0",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/Map-BkaGZwTh.js",
+      "type": "script"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/Map-Ds4Udj8m.css",
+      "type": "stylesheet"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/favicon.svg",
+      "type": "other"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/discovery/map?bounds=-90%2C-180%2C90.000001%2C180.000001&cell=20",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/maps/world.json",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/discovery/map?bounds=-90%2C-180%2C90.000001%2C180.000001&cell=28.83669842026389",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images?kind=image&geo=-3.4899047392083276%2C50.69358736211112%2C25.34679368105556%2C79.53028578237502&sort=taken&order=desc&limit=200&count=1",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/1/thumb/m?v=1796819722407898863-0",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/Memories-DdCmzPls.js",
+      "type": "script"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/favicon.svg",
+      "type": "other"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images?kind=image&memory_day=12-09&sort=taken&order=desc&limit=200&count=1",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/3/thumb/m?v=1796819722404639700-0",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/1",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/1/thumb/l?v=1796819722407898863-0",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/2/thumb/l?v=1796819722399775663-0",
+      "type": "image"
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:18741/api/images/1/edited-copy",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/",
+      "type": "document"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/index-DZfEk5o8.js",
+      "type": "script"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/index-O7jlkzSC.css",
+      "type": "stylesheet"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/auth/status",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/favicon.svg",
+      "type": "other"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/stats",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images?sort=taken&order=desc&limit=200&count=1",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/folders",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/3/thumb/m?v=1796819722404639700-0",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/2/thumb/m?v=1796819722399775663-0",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/1/thumb/m?v=1796819722407898863-0",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images/4/thumb/m?v=1796819722410043069-0",
+      "type": "image"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/favicon.svg",
+      "type": "other"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/Map-BkaGZwTh.js",
+      "type": "script"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/assets/Map-Ds4Udj8m.css",
+      "type": "stylesheet"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/discovery/map?bounds=-90%2C-180%2C90.000001%2C180.000001&cell=20",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/maps/world.json",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/discovery/map?bounds=-90%2C-180%2C90.000001%2C180.000001&cell=68.5856138691311",
+      "type": "fetch"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:18741/api/images?kind=image&geo=-21.414386130868905%2C25.756841607393284%2C47.17122773826219%2C94.34245547652438&sort=taken&order=desc&limit=200&count=1",
+      "type": "fetch"
+    }
+  ],
+  "browser_non_loopback": [],
+  "backend_outbound_socket_or_dns": []
+}

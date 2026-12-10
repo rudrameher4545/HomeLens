@@ -2,19 +2,21 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, type PanInfo, type TargetAndTransition } from 'framer-motion'
 import {
   Check, ChevronLeft, ChevronRight, Download, Expand, FolderPlus, Heart, Images, Info, Loader2, Pause, Play,
-  RotateCcw, RotateCw, Scan, ScanFace, Trash2, UserRound, X,
+  RotateCcw, RotateCw, Scan, ScanFace, SlidersHorizontal, Trash2, UserRound, X,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch'
+import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
 import { Link } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { api, faceUrl, originalUrl, streamUrl, thumbUrl, type FaceInfo, type ImageDetail, type ImageItem } from '../lib/api'
 import { tick } from '../lib/haptics'
+import { useBackToClose } from '../lib/useBackToClose'
 import { cn, fmtBytes, fmtClock, fmtDate } from '../lib/utils'
-import AskChatGPT, { AiFab } from './AskChatGPT'
+import LocalEditor from './LocalEditor'
 import PersonPicker from './PersonPicker'
 import { AddToAlbum } from './SelectionBar'
-import { Button, Dialog, useToast } from './ui'
+import { Button, Dialog } from './ui'
+import { useToast } from '../lib/toast'
 
 interface Props {
   items: ImageItem[]
@@ -30,11 +32,13 @@ function fit(w: number, h: number, cw: number, ch: number) {
   return { w: w * s, h: h * s }
 }
 
-// ---- Back button closes the viewer
-// Each open viewer owns one history entry ({rgViewer: depth}), so the phone/browser Back gesture closes the photo
-// instead of leaving the page. Closing from the UI removes that entry again. Nested viewers (similar photos) stack.
-const pendingBack = new Map<number, number>()
-type HState = { rgViewer?: number } | null
+function faceBoxStyle(box: number[], rotation: number) {
+  const [l, t, r, b] = box
+  const [left, top, right, bottom] = rotation === 90 ? [1 - b, l, 1 - t, r]
+    : rotation === 180 ? [1 - r, 1 - b, 1 - l, 1 - t]
+    : rotation === 270 ? [t, 1 - r, b, 1 - l] : box
+  return { left: `${left * 100}%`, top: `${top * 100}%`, width: `${(right - left) * 100}%`, height: `${(bottom - top) * 100}%` }
+}
 
 // "Hero" zoom between a grid tile and the full-screen photo. Returns the transform that makes the
 // stage (full-size, centred photo) sit exactly over the tile, cropped to the tile's shape.
@@ -63,42 +67,6 @@ function heroFor(id: number, iw: number, ih: number, sw: number, sh: number): He
 const HERO_REST = { x: 0, y: 0, scale: 1, clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 }
 const HERO_FALLBACK = { x: 0, y: 24, scale: 0.94, clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 0 }
 
-export function useBackToClose(onClose: () => void) {
-  const closeRef = useRef(onClose)
-  useEffect(() => {
-    closeRef.current = onClose
-  })
-  useEffect(() => {
-    const cur = (history.state as HState)?.rgViewer ?? 0
-    let depth: number
-    if (pendingBack.has(cur)) {
-      // re-mounted immediately (React StrictMode): keep using the entry we already pushed
-      clearTimeout(pendingBack.get(cur))
-      pendingBack.delete(cur)
-      depth = cur
-    } else {
-      depth = cur + 1
-      history.pushState({ ...(history.state as object), rgViewer: depth }, '')
-    }
-    let poppedAway = false
-    const onPop = () => {
-      if (((history.state as HState)?.rgViewer ?? 0) < depth) {
-        poppedAway = true
-        closeRef.current()
-      }
-    }
-    window.addEventListener('popstate', onPop)
-    return () => {
-      window.removeEventListener('popstate', onPop)
-      if (poppedAway || (history.state as HState)?.rgViewer !== depth) return
-      pendingBack.set(depth, window.setTimeout(() => {
-        pendingBack.delete(depth)
-        if ((history.state as HState)?.rgViewer === depth) history.back()
-      }, 0))
-    }
-  }, [])
-}
-
 export default function Viewer({ items, index, onIndex, onClose: closeNow, onNeedMore, trashMode }: Props) {
   const item = items[index]
   const [info, setInfo] = useState(() => window.innerWidth >= 1200 && localStorage.getItem('rg-info') === '1')
@@ -124,12 +92,12 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
   const [boxes, setBoxes] = useState(false)
   const [fullRes, setFullRes] = useState(false)
   const [slideshow, setSlideshow] = useState(false)
-  const [scale, setScale] = useState(1)
+  const [zoomedId, setZoomedId] = useState<number | null>(null)
+  const zoomed = item != null && zoomedId === item.id
   const [albumOpen, setAlbumOpen] = useState(false)
   const [similarOpen, setSimilarOpen] = useState(false)
   const [facesOpen, setFacesOpen] = useState(false)
   const [dir, setDir] = useState(0)
-  const zoomRef = useRef<ReactZoomPanPinchContentRef>(null)
   // pull the photo down to close it: the background fades and the photo shrinks as it follows your finger
   const bgOpacity = useTransform(dragY, [0, 320], [1, 0.15])
   const photoScale = useTransform(dragY, [0, 500], [1, 0.78])
@@ -159,11 +127,8 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
     [index, items.length, onIndex, onNeedMore],
   )
 
-  // reset zoom when switching image
-  useEffect(() => {
-    zoomRef.current?.resetTransform(0)
-    setScale(1)
-  }, [item?.id])
+  // The keyed photo remounts its transform when the image changes.
+  if (zoomedId !== null && !zoomed) setZoomedId(null)
 
   // preload neighbours
   useEffect(() => {
@@ -199,7 +164,8 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
   const toggleFav = useCallback(() => setFav(!d?.favorite), [setFav, d?.favorite])
 
   // single tap toggles the controls; double tap likes (Instagram-style) with a heart burst
-  const [aiOpen, setAiOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
   const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([])
   const lastTap = useRef<{ t: number; timer: number } | null>(null)
   const onStageTap = useCallback((e: ReactMouseEvent) => {
@@ -239,7 +205,7 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('[role=dialog]')) return
+      if (editOpen || (e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('[role=dialog]')) return
       if (e.key === 'ArrowRight') go(1)
       else if (e.key === 'ArrowLeft') go(-1)
       else if (e.key === 'Escape') onClose()
@@ -258,7 +224,7 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [go, onClose, toggleFav, trash, rotate])
+  }, [editOpen, go, onClose, toggleFav, trash, rotate])
 
   useEffect(() => {
     document.body.style.overflow = 'hidden'
@@ -272,13 +238,13 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
   const isVideo = item.kind === 'video'
   const rotation = d?.rotation ?? 0
   const rotated = rotation === 90 || rotation === 270
-  // item.w/h already reflect user rotation (thumbs are rendered rotated)
-  const box = fit(item.w, item.h, stage.w, stage.h)
+  const box = fit(d ? (rotated ? d.h : d.w) : item.w, d ? (rotated ? d.w : d.h) : item.h, stage.w, stage.h)
+  const version = d?.v ?? item.v
 
   function onDragEnd(_: unknown, p: PanInfo) {
     const was = axis.current
     axis.current = null
-    if (scale > 1.01) return
+    if (zoomed) return
     if (was === 'y') {
       if (p.offset.y > 100 || p.velocity.y > 650) {
         tick()
@@ -293,9 +259,10 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
   const iconBtn = 'h-10 w-10 grid place-items-center rounded-full text-white/90 hover:bg-white/10 active:scale-95 transition disabled:opacity-30'
   // Portal to <body>: the page wrapper (.page-in opacity animation) creates a stacking
   // context that would otherwise trap the viewer underneath the mobile tab bar.
-  return createPortal(
+  return createPortal(<>
     <motion.div
-      className="fixed inset-0 z-[60] flex text-white"
+      className={cn('fixed inset-0 z-[60] flex text-white', editOpen && 'invisible')}
+      inert={editOpen}
       // once the photo has landed on its tile, drop the overlay (the tile underneath is the same picture)
       exit={{ opacity: 0, transition: { duration: 0.1, delay: closing && closing.opacity ? 0.28 : 0.2 } }}
     >
@@ -343,7 +310,7 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: dir > 0 ? -80 : 80, opacity: 0 }}
               transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-              drag={scale <= 1.01}
+              drag={!zoomed}
               dragDirectionLock
               onDirectionLock={(a) => {
                 axis.current = a
@@ -359,25 +326,24 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
                 <ViewerVideo key={item.id} item={item} box={box} />
               ) : (
               <TransformWrapper
-                ref={zoomRef}
                 minScale={1}
                 maxScale={8}
                 doubleClick={{ disabled: true }}   // double tap = like; pinch / wheel zooms
-                panning={{ disabled: scale <= 1.01, velocityDisabled: false }}
+                panning={{ disabled: !zoomed, velocityDisabled: false }}
                 wheel={{ step: 0.15 }}
-                onTransform={(_, s) => setScale((prev) => ((prev > 1.01) === (s.scale > 1.01) ? prev : s.scale))}
+                onTransform={(_, { scale }) => setZoomedId(scale > 1.01 ? item.id : null)}
               >
                 <TransformComponent wrapperStyle={{ width: stage.w, height: stage.h }} contentStyle={{ width: stage.w, height: stage.h, display: 'grid', placeItems: 'center' }}>
                   <div className="relative" style={{ width: box.w, height: box.h }}>
-                    <img src={thumbUrl(item.id, 'm', item.v)} alt="" className="absolute inset-0 w-full h-full object-contain" draggable={false} />
-                    <Progressive item={item} detail={d} fullRes={fullRes} rotation={rotation} rotated={rotated} box={box} />
-                    {boxes && d && rotation === 0 && (
+                    <img src={thumbUrl(item.id, 'm', version)} alt="" className="absolute inset-0 w-full h-full object-contain" draggable={false} />
+                    <Progressive key={version} item={{ ...item, v: version }} detail={d} fullRes={fullRes} rotation={rotation} rotated={rotated} box={box} />
+                    {boxes && d && (
                       <div className="absolute inset-0 pointer-events-none">
                         {d.faces.map((f) => (
                           <div
                             key={f.id}
                             className={cn('absolute border-2 rounded-md', f.state === 'confirmed' || f.state === 'auto' ? 'border-white' : f.state === 'suggested' ? 'border-yellow-300 border-dashed' : 'border-white/50 border-dashed')}
-                            style={{ left: `${f.box[0] * 100}%`, top: `${f.box[1] * 100}%`, width: `${(f.box[2] - f.box[0]) * 100}%`, height: `${(f.box[3] - f.box[1]) * 100}%` }}
+                            style={faceBoxStyle(f.box, rotation)}
                           >
                             <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] bg-black/60 rounded-full px-2 py-0.5">
                               {f.person_name ?? 'Unknown'}{f.state === 'suggested' ? '?' : ''}
@@ -412,11 +378,6 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
           </AnimatePresence>
         </div>
 
-        {/* floating AI edit button */}
-        <AnimatePresence>
-          {chrome && !closing && !isVideo && !trashMode && <AiFab onClick={() => setAiOpen(true)} />}
-        </AnimatePresence>
-
         {/* side arrows (desktop) */}
         {chrome && !closing && (
           <>
@@ -437,6 +398,8 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
                   {item.faces > 0 && <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-accent text-accent-fg text-[10px] font-semibold grid place-items-center">{item.faces}</span>}
                 </button>
                 <button className={iconBtn} onClick={() => setSimilarOpen(true)} aria-label="Similar" title="Similar images"><Images size={21} /></button></>}
+                {!isVideo && !trashMode && <button ref={editButton} className="flex h-10 items-center gap-2 rounded-full bg-white/15 px-3 text-sm font-medium hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white"
+                  onClick={() => { setSlideshow(false); setEditOpen(true) }} aria-label="Edit photo"><SlidersHorizontal size={18} />Edit</button>}
                 <button className={iconBtn} onClick={trash} aria-label={trashMode ? 'Restore' : 'Delete'} title={trashMode ? 'Restore' : 'Move to Trash'}>
                   {trashMode ? <RotateCcw size={21} /> : <Trash2 size={21} />}
                 </button>
@@ -460,10 +423,14 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
       </AnimatePresence>
 
       <AddToAlbum open={albumOpen} onOpenChange={setAlbumOpen} ids={[item.id]} onDone={() => setAlbumOpen(false)} />
-      {!isVideo && <AskChatGPT item={item} open={aiOpen} onOpenChange={setAiOpen} />}
       <SimilarDialog open={similarOpen} onOpenChange={setSimilarOpen} id={item.id} />
       <SamePersonSheet open={facesOpen} onOpenChange={setFacesOpen} detail={d} loading={detail.isLoading} />
-    </motion.div>,
+    </motion.div>
+    {editOpen && !isVideo && <LocalEditor key={item.id} item={{ ...item, v: d?.v ?? item.v }} close={() => {
+      setEditOpen(false)
+      requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }))
+    }} />}
+    </>,
     document.body,
   )
 }
@@ -471,10 +438,6 @@ export default function Viewer({ items, index, onIndex, onClose: closeNow, onNee
 function Progressive({ item, detail, fullRes, rotation, rotated, box }: { item: ImageItem; detail?: ImageDetail; fullRes: boolean; rotation: number; rotated: boolean; box: { w: number; h: number } }) {
   const [previewLoaded, setPreviewLoaded] = useState(false)
   const [fullLoaded, setFullLoaded] = useState(false)
-  useEffect(() => {
-    setPreviewLoaded(false)
-    setFullLoaded(false)
-  }, [item.id, item.v])
   const showFull = fullRes && detail
   // the original file is stored un-rotated; rotate it with CSS to match the thumbnails
   const origStyle = rotated

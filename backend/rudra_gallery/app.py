@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
@@ -131,8 +130,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     app.state.rg = state
     app.add_middleware(GuardMiddleware)
 
-    from .api import auth, images, people, library, system
-    for mod in (auth, images, people, library, system):
+    from .api import auth, discovery, images, people, library, system
+    for mod in (auth, images, people, library, system, discovery):
         app.include_router(mod.router)
 
     @app.get("/api/health")

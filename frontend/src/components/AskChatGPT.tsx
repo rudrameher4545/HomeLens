@@ -1,10 +1,10 @@
-import { motion } from 'framer-motion'
 import { Copy, Eraser, ImageUp, Loader2, Paintbrush, Sparkles, Sun, Wand2 } from 'lucide-react'
-import { useState } from 'react'
-import { originalUrl, thumbUrl, type ImageItem } from '../lib/api'
+import { useEffect, useRef, useState } from 'react'
+import { api, originalUrl, thumbUrl, type ImageItem } from '../lib/api'
 import { tick } from '../lib/haptics'
 import { cn } from '../lib/utils'
-import { Button, Dialog, useToast } from './ui'
+import { Button, Dialog } from './ui'
+import { useToast } from '../lib/toast'
 
 /**
  * "Edit with ChatGPT": hands the photo plus a ready-made instruction to the ChatGPT app.
@@ -66,27 +66,8 @@ async function copyText(t: string) {
 }
 
 const isTouch = () => matchMedia('(pointer: coarse)').matches
-
-export function AiFab({ onClick }: { onClick: () => void }) {
-  return (
-    <motion.button
-      initial={{ scale: 0.4, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1, transition: { type: 'spring', stiffness: 520, damping: 22, delay: 0.15 } }}
-      exit={{ scale: 0.4, opacity: 0 }}
-      whileTap={{ scale: 0.9 }}
-      onClick={(e) => {
-        e.stopPropagation()
-        tick()
-        onClick()
-      }}
-      aria-label="Edit with ChatGPT"
-      title="Edit with ChatGPT"
-      className="ai-fab absolute right-4 z-20 h-14 w-14 rounded-full grid place-items-center text-white shadow-[0_8px_28px_-6px_rgba(124,58,237,.7)] bottom-[calc(76px+env(safe-area-inset-bottom))]"
-    >
-      <Sparkles size={24} strokeWidth={2.1} />
-    </motion.button>
-  )
-}
+// Android WebView (our app). Without the RudraAndroid bridge it is an old app build.
+const inAndroidWebView = () => /; wv\)/.test(navigator.userAgent)
 
 export default function AskChatGPT({ item, open, onOpenChange }: { item: ImageItem; open: boolean; onOpenChange: (o: boolean) => void }) {
   const toast = useToast()
@@ -100,35 +81,60 @@ export default function AskChatGPT({ item, open, onOpenChange }: { item: ImageIt
     setText(TASKS[i].prompt)
   }
 
+  // Load the photo as soon as the sheet opens, so "Open in ChatGPT" can share it instantly:
+  // phone share sheets refuse to open if the tap was too long ago (e.g. while a download ran).
+  const fileRef = useRef<Promise<File> | null>(null)
+  useEffect(() => {
+    if (!open || window.RudraAndroid || !isTouch()) return
+    const pending = fetchImage(item)
+    pending.catch(() => {})
+    fileRef.current = pending
+    return () => { fileRef.current = null }
+  }, [open, item])
+
   async function send() {
     const prompt = text.trim()
+    // 1. our Android app: native share straight into the ChatGPT app (with the photo)
+    if (window.RudraAndroid?.shareToChatGPT) {
+      const url = new URL(originalUrl(item.id, { display: true }), location.href).href
+      window.RudraAndroid.shareToChatGPT(url, prompt, item.filename)
+      onOpenChange(false)
+      return
+    }
+    if (inAndroidWebView()) {
+      toast('Update the Android app (Settings > Android app) to send photos to ChatGPT', 'err')
+      return
+    }
     setBusy(true)
     try {
-      // 1. our Android app: native share straight into the ChatGPT app
-      if (window.RudraAndroid?.shareToChatGPT) {
-        const url = new URL(originalUrl(item.id, { display: true }), location.href).href
-        window.RudraAndroid.shareToChatGPT(url, prompt, item.filename)
-        onOpenChange(false)
-        return
-      }
-      const file = await fetchImage(item)
-      // 2. phones: system share sheet with the photo attached
-      if (isTouch() && navigator.canShare?.({ files: [file] })) {
-        await copyText(prompt)
-        try {
-          await navigator.share({ files: [file], text: prompt })
-          toast('Instruction copied too - paste it in ChatGPT if it is missing')
-          onOpenChange(false)
-        } catch (e) {
-          if ((e as Error).name !== 'AbortError') throw e
+      // 2. phones: system share sheet with the photo attached -> pick ChatGPT
+      if (isTouch()) {
+        const file = await (fileRef.current ?? fetchImage(item))
+        if (navigator.canShare?.({ files: [file] })) {
+          void copyText(prompt)
+          try {
+            await navigator.share({ files: [file], text: prompt })
+            toast('Instruction copied too - paste it if ChatGPT shows only the photo')
+            onOpenChange(false)
+          } catch (e) {
+            if ((e as Error).name !== 'AbortError') throw e
+          }
+          return
         }
-        return
       }
-      // 3. desktop: photo on the clipboard, then open ChatGPT
-      const png = await toPng(file)
+      // 3. on the Mac itself: the server puts the photo on the Mac clipboard and opens the ChatGPT app
+      try {
+        const r = await api.post<{ ok: boolean; app: boolean }>(`/api/images/${item.id}/chatgpt-mac`, {})
+        toast(`Photo copied - press ⌘V in ${r.app ? 'the ChatGPT app' : 'ChatGPT'}, then "Copy instruction"`)
+        return
+      } catch {
+        /* another computer: fall back to the browser clipboard */
+      }
+      // 4. any other computer: browser clipboard, then open chatgpt.com
+      const png = await toPng(await fetchImage(item))
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
       window.open('https://chatgpt.com/', '_blank', 'noopener')
-      toast('Photo copied - press ⌘V / Ctrl+V in ChatGPT, then use "Copy instruction"')
+      toast('Photo copied - press Ctrl+V / ⌘V in ChatGPT')
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not send to ChatGPT', 'err')
     } finally {
@@ -142,7 +148,7 @@ export default function AskChatGPT({ item, open, onOpenChange }: { item: ImageIt
       <div className="flex items-center gap-3 mb-4">
         <img src={thumbUrl(item.id, 's', item.v)} alt="" className="h-16 w-16 rounded-xl object-cover bg-elev" />
         <div className="text-[13px] text-muted leading-snug">
-          Pick a quick edit or write your own. The photo and instruction open in the ChatGPT app. Your original here is never changed.
+          ChatGPT can receive this photo and instruction when you share or paste them. This is an external export.
         </div>
       </div>
       <div className="stagger grid grid-cols-3 gap-2 mb-4">
@@ -173,9 +179,9 @@ export default function AskChatGPT({ item, open, onOpenChange }: { item: ImageIt
             <Copy size={16} />Copy instruction
           </Button>
         )}
-        <Button className="flex-1 ai-grad text-white" onClick={send} disabled={busy || !text.trim()}>
+        <Button variant="primary" className="flex-1" onClick={send} disabled={busy || !text.trim()}>
           {busy ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
-          Open in ChatGPT
+          Continue to ChatGPT
         </Button>
       </div>
     </Dialog>

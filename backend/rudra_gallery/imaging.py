@@ -102,7 +102,8 @@ def extract_metadata(path: Path) -> dict:
                     return float(t[0]) + float(t[1]) / 60 + float(t[2]) / 3600
                 lat = dms(gps[2]) * (-1 if gps.get(1) == "S" else 1)
                 lon = dms(gps[4]) * (-1 if gps.get(3) == "W" else 1)
-                summary["GPS"] = [round(lat, 6), round(lon, 6)]
+                if -90 <= lat <= 90 and -180 <= lon <= 180:
+                    summary["GPS"] = [round(lat, 6), round(lon, 6)]
             except Exception:
                 pass
         taken = _parse_exif_dt(sub.get(0x9003)) or _parse_exif_dt(exif.get(0x0132))

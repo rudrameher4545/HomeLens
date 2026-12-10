@@ -1,10 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Search as SearchIcon, SlidersHorizontal, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import PhotoGrid, { type GridParams } from '../components/PhotoGrid'
-import { Empty, Input, Switch } from '../components/ui'
-import { api, faceUrl, type Album, type Person } from '../lib/api'
+import { Button, Empty, Input, Switch } from '../components/ui'
+import { api, discoveryOptions, faceUrl, type Album, type Person } from '../lib/api'
 import { cn } from '../lib/utils'
 
 const QUICK: { label: string; set: GridParams }[] = [
@@ -15,6 +15,8 @@ const QUICK: { label: string; set: GridParams }[] = [
   { label: 'HEIC', set: { ext: 'heic' } },
   { label: '4K+', set: { min_width: 3840 } },
 ]
+const MODES = [['library', 'Library'], ['semantic', 'Scenes'], ['claude', 'Ask Claude']] as const
+type Mode = typeof MODES[number][0]
 
 function toTs(d: string, end = false) {
   if (!d) return undefined
@@ -36,6 +38,8 @@ export default function SearchPage() {
   const [minW, setMinW] = useState('')
   const [tag, setTag] = useState('')
   const [showFilters, setShowFilters] = useState(false)
+  const [mode, setMode] = useState<Mode>('library')
+  const [discoveryText, setDiscoveryText] = useState('')
   useEffect(() => {
     const t = setTimeout(() => setDebounced(text), 250)
     return () => clearTimeout(t)
@@ -44,9 +48,25 @@ export default function SearchPage() {
     setSp(debounced ? { q: debounced } : {}, { replace: true })
   }, [debounced, setSp])
 
-  const peopleQ = useQuery({ queryKey: ['people', 0], queryFn: () => api.get<{ people: Person[] }>('/api/people') })
-  const albumsQ = useQuery({ queryKey: ['albums'], queryFn: () => api.get<{ albums: Album[] }>('/api/albums') })
-  const tagsQ = useQuery({ queryKey: ['tags'], queryFn: () => api.get<{ tags: { name: string }[] }>('/api/tags') })
+  const peopleQ = useQuery({ queryKey: ['people', 0], queryFn: () => api.get<{ people: Person[] }>('/api/people'), enabled: mode === 'library' })
+  const albumsQ = useQuery({ queryKey: ['albums'], queryFn: () => api.get<{ albums: Album[] }>('/api/albums'), enabled: mode === 'library' && showFilters })
+  const tagsQ = useQuery({ queryKey: ['tags'], queryFn: () => api.get<{ tags: { name: string }[] }>('/api/tags'), enabled: mode === 'library' && showFilters })
+  const options = useQuery({ queryKey: ['discovery-options'], queryFn: discoveryOptions, enabled: mode !== 'library' })
+  const sceneIndex = useQuery({
+    queryKey: ['scene-index'],
+    queryFn: () => api.get<{ indexed: number; total: number; failed: number; job: { status: string } | null }>('/api/discovery/semantic'),
+    enabled: mode === 'semantic' && !!options.data?.semantic,
+    refetchInterval: (q) => ['queued', 'running'].includes(q.state.data?.job?.status ?? '') ? 5000 : false,
+  })
+  const discover = useMutation({
+    mutationFn: async ({ query, mode }: { query: string; mode: Exclude<Mode, 'library'> }) => {
+      if (mode === 'claude') {
+        return api.post<{ filters: GridParams; labels: string[] }>('/api/discovery/interpret', { query, consent: true })
+      }
+      const { ids } = await api.post<{ ids: number[] }>('/api/discovery/semantic', { query })
+      return { filters: { ids: ids.join(',') || '0', sort: 'relevance' }, labels: ['Closest scene matches'] }
+    },
+  })
 
   const params = useMemo<GridParams>(() => ({
     q: debounced.trim() || undefined,
@@ -68,6 +88,15 @@ export default function SearchPage() {
   const header = (
     <div className="px-4 md:px-8 pt-[calc(env(safe-area-inset-top)+16px)] md:pt-8 pb-3">
       <h1 className="font-display text-[28px] md:text-[34px] font-bold tracking-tight mb-4">Search</h1>
+      <div aria-label="Search type" role="group" className="mb-4 flex flex-wrap gap-2">
+        {MODES.map(([value, label]) => (
+          <Button key={value} size="sm" variant={mode === value ? 'primary' : 'secondary'} aria-pressed={mode === value}
+            onClick={() => { if (mode !== value) { setMode(value); discover.reset() } }}>
+            {value === 'claude' && <Sparkles size={15} />}{label}
+          </Button>
+        ))}
+      </div>
+      {mode === 'library' ? <>
       <div className="relative">
         <SearchIcon size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
         <Input className="pl-10 pr-20" placeholder="People, files, folders, albums, tags…" value={text} onChange={(e) => setText(e.target.value)} />
@@ -128,13 +157,49 @@ export default function SearchPage() {
           </label>
         </div>
       )}
-      <div className="mt-4 rounded-xl border border-dashed border-line px-3 py-2 text-[12px] text-muted flex items-start gap-2">
-        <Sparkles size={14} className="mt-0.5 shrink-0" />
-        <span>Natural-language scene search (“people on a sofa”, “flowers”) needs a local CLIP model and is <b>not available in this version</b>. Person, text, date and metadata search work fully offline.</span>
-      </div>
+      </> : (
+        <form className="max-w-[760px]" onSubmit={e => {
+          e.preventDefault()
+          if (discoveryText.trim()) discover.mutate({ query: discoveryText.trim(), mode })
+        }}>
+          <label htmlFor="discovery-query" className="block text-sm font-medium mb-2">{mode === 'semantic' ? 'What’s in the photo?' : 'Which photos are you looking for?'}</label>
+          <div className="flex flex-wrap gap-2">
+            <Input id="discovery-query" className="grow min-w-[200px] basis-64" value={discoveryText} maxLength={500}
+              placeholder={mode === 'semantic' ? 'Sunset, birthday cake, dog…' : '2023 mein Goa mein maa ke saath hasti hui photos'}
+              onChange={e => { setDiscoveryText(e.target.value); discover.reset() }} />
+            <Button variant="primary" type="submit"
+              disabled={!discoveryText.trim() || discover.isPending || !options.data?.[mode === 'semantic' ? 'semantic' : 'claude']}>
+              {discover.isPending ? 'Searching…' : mode === 'semantic' ? 'Search offline' : 'Send query to Claude'}
+            </Button>
+          </div>
+          <p className="mt-2 text-sm text-muted">
+            {mode === 'claude'
+              ? 'Only your query text is sent to Claude. The Mac resolves the filters and searches the library.'
+              : 'MobileCLIP matches the words to photos on your Mac.'}
+          </p>
+          {options.data && mode === 'claude' && !options.data.claude && <p className="mt-2 text-sm text-muted">Set ANTHROPIC_API_KEY on your Mac to enable this.</p>}
+          {options.data && mode === 'semantic' && !options.data.semantic && <p className="mt-2 text-sm text-muted">Run the MobileCLIP installer on your Mac to enable scene search.</p>}
+          {mode === 'semantic' && sceneIndex.data && <p className="mt-2 text-sm text-muted" role="status">
+            {sceneIndex.data.indexed.toLocaleString()} of {sceneIndex.data.total.toLocaleString()} photos indexed
+            {sceneIndex.data.failed > 0 && ` · ${sceneIndex.data.failed} could not be indexed`}
+            {sceneIndex.data.job?.status === 'failed' && ' · Indexing stopped. Check the job in Overview.'}
+          </p>}
+          {(options.error || sceneIndex.error || discover.error) && <p role="alert" className="mt-2 text-sm text-danger">{(options.error || sceneIndex.error || discover.error)?.message}</p>}
+          {discover.data && <div className="flex flex-wrap gap-2 mt-4" aria-label="Search filters">
+            {discover.data.labels.map(label => <span key={label} className="px-3 py-1 rounded-full bg-sel text-accent text-sm">{label}</span>)}
+          </div>}
+        </form>
+      )}
     </div>
   )
 
+  if (mode !== 'library') {
+    const result = discover.data
+    return <>
+      {header}
+      {result && <PhotoGrid key={JSON.stringify(result.filters)} params={result.filters} empty={<Empty icon={<SearchIcon size={40} />} title="No matching photos" />} />}
+    </>
+  }
   if (!active)
     return (
       <div>

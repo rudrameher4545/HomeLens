@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
 import { Check, ChevronDown, Grid2x2, Heart, LayoutGrid, Loader2, Minus, Play, Plus } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, qs, thumbUrl, type ImageItem, type Page } from '../lib/api'
@@ -19,7 +19,7 @@ type Row =
   | { kind: 'header'; key: string; label: string; h: number; count: number; ids: number[] }
   | { kind: 'photos'; key: string; h: number; cells: { item: ImageItem; w: number; h: number; index: number }[] }
 
-export function useGridPrefs() {
+function useGridPrefs() {
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('rg-grid-mode') as Mode) || 'justified')
   const [size, setSize] = useState<number>(() => Number(localStorage.getItem('rg-grid-size')) || 200)
   useEffect(() => localStorage.setItem('rg-grid-mode', mode), [mode])
@@ -73,16 +73,6 @@ function buildRows(items: ImageItem[], width: number, mode: Mode, size: number, 
   return rows
 }
 
-export function usePhotoPages(params: GridParams, enabled = true) {
-  return useInfiniteQuery({
-    queryKey: ['images', params],
-    queryFn: ({ pageParam }) => api.get<Page>(`/api/images${qs({ ...params, cursor: pageParam as string | undefined, limit: 200, count: !pageParam })}`),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled,
-  })
-}
-
 interface Props {
   params: GridParams
   header?: ReactNode
@@ -95,9 +85,14 @@ interface Props {
 export default function PhotoGrid({ params, header, empty, trashMode, toolbarExtra, onCount }: Props) {
   const { mode, setMode, size, setSize } = useGridPrefs()
   const [sort, setSort] = useState<string>(String(params.sort ?? 'taken'))
-  const [order, setOrder] = useState<'desc' | 'asc'>('desc')
+  const [order, setOrder] = useState<'desc' | 'asc'>(params.sort === 'relevance' ? 'asc' : 'desc')
   const fullParams = useMemo(() => ({ ...params, sort, order }), [params, sort, order])
-  const q = usePhotoPages(fullParams)
+  const q = useInfiniteQuery({
+    queryKey: ['images', fullParams],
+    queryFn: ({ pageParam }) => api.get<Page>(`/api/images${qs({ ...fullParams, cursor: pageParam, limit: 200, count: !pageParam })}`),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  })
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data])
   const total = q.data?.pages[0]?.total
   useEffect(() => {
@@ -130,7 +125,9 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
 
   // ---- pinch the grid to change photo size (phones), keeping the photo under your fingers in place
   const sizeRef = useRef(size)
-  sizeRef.current = size
+  useLayoutEffect(() => {
+    sizeRef.current = size
+  }, [size])
   const anchor = useRef<{ index: number; clientY: number } | null>(null)
   useEffect(() => {
     const el = wrapRef.current
@@ -285,6 +282,7 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
               className="appearance-none h-8 pl-3 pr-7 rounded-full bg-elev border border-line text-[13px] outline-none"
               aria-label="Sort"
             >
+              {params.sort === 'relevance' && <option value="relevance:asc">Best match</option>}
               <option value="taken:desc">Newest</option>
               <option value="taken:asc">Oldest</option>
               <option value="added:desc">Recently added</option>
@@ -319,6 +317,8 @@ export default function PhotoGrid({ params, header, empty, trashMode, toolbarExt
       <div ref={wrapRef} className="px-0 md:px-1">
         {q.isLoading ? (
           <GridSkeleton />
+        ) : q.isError && items.length === 0 ? (
+          <p role="alert" className="p-5 text-muted">{q.error.message}</p>
         ) : items.length === 0 ? (
           empty
         ) : (
@@ -457,8 +457,6 @@ function GridSkeleton() {
   )
 }
 
-export const MotionFade = motion.div
-
 /**
  * Fast-scroll handle on the right edge (touch devices): appears while scrolling, drag it to fly through
  * years of photos with a month bubble. Only covers photos already loaded; more load as you reach the end.
@@ -481,22 +479,25 @@ function Scrubber({ marks }: { marks: { top: number; label: string }[] }) {
       hide.current = window.setTimeout(() => setShow(false), 1400)
     }
     addEventListener('scroll', on, { passive: true })
-    return () => removeEventListener('scroll', on)
+    return () => {
+      removeEventListener('scroll', on)
+      clearTimeout(hide.current)
+    }
   }, [coarse])
+  const label = drag ? marks.findLast((mark) => mark.top <= scrollY + innerHeight * 0.3)?.label : undefined
+  useEffect(() => {
+    if (label && label !== lastLabel.current) {
+      lastLabel.current = label
+      tick(4)
+    }
+  }, [label])
   if (!coarse) return null
   const TOP = 64, BOTTOM = 92, THUMB = 44
-  const label = (() => {
-    const y = scrollY + innerHeight * 0.3
-    let l = ''
-    for (const m of marks) { if (m.top <= y) l = m.label; else break }
-    return l
-  })()
   const move = (clientY: number) => {
     const track = innerHeight - TOP - BOTTOM - THUMB
     const f = Math.min(1, Math.max(0, (clientY - TOP - THUMB / 2) / track))
     window.scrollTo({ top: f * (document.documentElement.scrollHeight - innerHeight), behavior: 'instant' })
   }
-  if (drag && label && label !== lastLabel.current) { lastLabel.current = label; tick(4) }
   return (
     <div
       className={cn('scrubber md:hidden fixed right-0 z-30 touch-none', show || drag ? 'opacity-100' : 'opacity-0 pointer-events-none')}

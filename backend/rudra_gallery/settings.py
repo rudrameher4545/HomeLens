@@ -45,6 +45,9 @@ _VALIDATORS = {
 }
 USER_EDITABLE = set(_VALIDATORS)
 
+FACE_DETECTION_VERSION = 1
+FACE_DETAIL_MIN_SIDE = 960
+
 
 def get_all(db) -> dict:
     out = dict(DEFAULTS)

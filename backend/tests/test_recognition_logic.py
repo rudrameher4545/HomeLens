@@ -16,7 +16,9 @@ TH = {"accept": 0.55, "margin": 0.10, "suggest": 0.40, "min_quality": 0.45, "aut
 
 
 def test_decide_rules():
-    no_neg = lambda p: -1.0
+    def no_neg(_person_id):
+        return -1.0
+
     assert decide(np.array([0.70, 0.30]), [1, 2], set(), 0.8, no_neg, TH)[:2] == ("auto", 1)
     # small margin between two people -> only a suggestion
     assert decide(np.array([0.70, 0.65]), [1, 2], set(), 0.8, no_neg, TH)[0] == "suggested"
@@ -124,3 +126,5 @@ def test_clustering_is_conservative(app_env):
     cb = {r["cluster_id"] for r in rows[5:9]}
     assert len(ca) == 1 and len(cb) == 1 and ca != cb and None not in ca
     assert all(r["cluster_id"] is None for r in rows[9:]), "unrelated faces stay unclustered"
+    assert cluster_unknown(db, should_stop=lambda: True)["aborted"]
+    assert db.all("SELECT id, cluster_id FROM faces ORDER BY id") == rows

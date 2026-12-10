@@ -3,7 +3,8 @@ import { Check, ScanFace, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import FaceGrid from '../components/FaceGrid'
-import { Button, Empty, PageHeader, Skeleton, useToast } from '../components/ui'
+import { Button, Empty, PageHeader, Skeleton } from '../components/ui'
+import { useToast } from '../lib/toast'
 import { api, faceUrl } from '../lib/api'
 
 interface Sugg { id: number; image_id: number; quality: number; person_id: number; score: number; margin: number; person_name: string }

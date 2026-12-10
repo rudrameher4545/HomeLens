@@ -15,6 +15,7 @@ import base64
 import json
 import time
 from dataclasses import dataclass
+from datetime import date
 
 SIG_Q = 0.35
 SORTS = {
@@ -51,6 +52,10 @@ class Filters:
     trashed: bool = False
     ids: list[int] | None = None
     kind: str | None = None  # image | video
+    place: str | None = None
+    smile: bool = False
+    memory_day: str | None = None
+    geo: tuple[float, float, float, float] | None = None
 
 
 def encode_cursor(v, i) -> str:
@@ -83,9 +88,27 @@ def build_where(f: Filters) -> tuple[list[str], dict]:
         p["album_id"] = f.album_id
     for n, pid in enumerate(f.people or []):
         # uncorrelated IN-set: SQLite materialises it once (a correlated EXISTS was O(images x faces))
+        expression = " AND f.smile=1" if f.smile else ""
         w.append(f"""i.id IN (SELECT f.image_id FROM face_assignments a JOIN faces f ON f.id=a.face_id
-                    WHERE a.person_id=:p{n} AND {KNOWN})""")
+                    WHERE a.person_id=:p{n} AND {KNOWN}{expression})""")
         p[f"p{n}"] = pid
+    if f.smile and not f.people:
+        w.append("i.id IN (SELECT f.image_id FROM faces f WHERE f.smile=1)")
+    if f.place:
+        w.append("""(instr(lower('|' || i.place || '|'),lower(:place))>0 OR
+                   (COALESCE(i.place,'')='' AND (i.rel_dir LIKE :place_hint ESCAPE '\\' OR
+                    EXISTS (SELECT 1 FROM image_tags it JOIN tags t ON t.id=it.tag_id
+                            WHERE it.image_id=i.id AND t.name=:place_name))))""")
+        p.update(place=f"|{f.place}|", place_hint=f"%{_like_escape(f.place)}%", place_name=f.place)
+    if f.memory_day:
+        w.append("""i.taken_source IN ('exif','metadata') AND
+                    strftime('%m-%d', i.taken_at, 'unixepoch', 'localtime')=:memory_day AND
+                    i.taken_at < :current_year""")
+        p.update(memory_day=f.memory_day,
+                 current_year=time.mktime(date(date.today().year, 1, 1).timetuple()))
+    if f.geo:
+        w.append("i.latitude>=:south AND i.longitude>=:west AND i.latitude<:north AND i.longitude<:east")
+        p.update(zip(("south", "west", "north", "east"), f.geo))
     if f.only and f.people:
         plist = ",".join(f":p{n}" for n in range(len(f.people)))
         w.append(f"""NOT EXISTS (SELECT 1 FROM faces f LEFT JOIN face_assignments a ON a.face_id=f.id AND {KNOWN}
@@ -154,10 +177,13 @@ LIST_COLS = """i.id, i.width, i.height, i.taken_at, i.added_at, i.filename, i.si
 
 
 def list_images(db, f: Filters, cursor: str | None, limit: int) -> dict:
-    if f.sort not in SORTS:
-        f.sort = "taken"
-    key = SORTS[f.sort]
-    desc = f.order != "asc"
+    if f.sort == "relevance" and f.ids:
+        order = " ".join(f"WHEN {int(id_)} THEN {n}" for n, id_ in enumerate(f.ids))
+        key = f"CASE i.id {order} END"
+        desc = False
+    else:
+        key = SORTS.get(f.sort, SORTS["taken"])
+        desc = f.order != "asc"
     where, params = build_where(f)
     if cursor:
         cv, cid = decode_cursor(cursor)

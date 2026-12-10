@@ -1,0 +1,18 @@
+{
+  "faces": 109,
+  "clusters": 10,
+  "clustered_faces": 109,
+  "input_photos": 120,
+  "detected_labeled_faces": 120,
+  "identities": 10,
+  "seconds": 0.0029,
+  "threshold": 0.5,
+  "quality_floor": 0.35,
+  "tp_pairs": 545,
+  "fp_pairs": 0,
+  "fn_pairs": 115,
+  "tn_pairs": 6480,
+  "pair_precision": 1.0,
+  "pair_recall": 0.8257575757575758,
+  "pair_f1": 0.9045643153526971
+}

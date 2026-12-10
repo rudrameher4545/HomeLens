@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from conftest import needs_models, run_jobs
-from rudra_gallery.faces.engine import EMBED_DIM, MODEL_ID
+from rudra_gallery.faces.engine import EMBED_DIM, MODEL_ID, Face
 
 
 @pytest.fixture()
@@ -45,6 +45,30 @@ def test_real_detection_and_embeddings(indexed):
     flip = faces_of(db, "astronaut_flip.jpg")[0]
     v2 = np.frombuffer(db.scalar("SELECT vector FROM face_embeddings WHERE face_id=:f", f=flip["id"]), np.float32)
     assert float(v @ v2) > 0.8
+
+
+@needs_models
+def test_detail_refresh_adds_faces_and_keeps_confirmed_references(indexed, monkeypatch):
+    client, app, _, _ = indexed
+    state = app.state.rg
+    db = state.db
+    original = faces_of(db, "astronaut.jpg")[0]
+    photo_id = original["image_id"]
+    person_id = client.post("/api/people", json={"name": "Eileen", "face_ids": [original["id"]]}).json()["id"]
+    client.post("/api/faces/reference", json={"face_id": original["id"], "person_id": person_id, "pinned": True}).raise_for_status()
+    db.exec("UPDATE images SET width=1200, face_detection_version=0 WHERE id=:i", i=photo_id)
+    box = np.array([original[key] for key in ("x1", "y1", "x2", "y2")], dtype=np.float32)
+    vector = np.zeros(EMBED_DIM, dtype=np.float32)
+    vector[0] = 1
+    old = Face(box, 0.9, np.zeros((5, 2)), embedding=vector)
+    new = Face(np.array([600, 200, 640, 245]), 0.8, np.zeros((5, 2)), embedding=vector)
+    monkeypatch.setattr(state.worker.engine(), "analyze", lambda *_, **__: [old, new])
+    for _ in range(2):
+        state.worker._job_faces(state.worker.enqueue("faces"), lambda: False)
+    assert len(faces_of(db, "astronaut.jpg")) == 2
+    assignment = db.one("SELECT person_id,state FROM face_assignments WHERE face_id=:i", i=original["id"])
+    assert assignment == {"person_id": person_id, "state": "confirmed"}
+    assert db.scalar("SELECT pinned FROM person_reference_faces WHERE face_id=:i", i=original["id"]) == 1
 
 
 @needs_models

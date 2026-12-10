@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Album, ChevronRight, Clapperboard, Copy, Folder, Heart, Images, LayoutDashboard, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ScanFace,
+  Album, CalendarClock, ChevronRight, Clapperboard, Copy, Folder, Heart, Images, LayoutDashboard, LogOut, MapPin, Menu, PanelLeftClose, PanelLeftOpen, ScanFace,
   Search, Settings, Sparkles, Trash2, UserRoundSearch, Users, type LucideIcon,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
@@ -34,6 +34,8 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     title: 'Library',
     items: [
       { to: '/albums', label: 'Albums', icon: Album },
+      { to: '/map', label: 'Map', icon: MapPin },
+      { to: '/memories', label: 'Memories', icon: CalendarClock },
       { to: '/folders', label: 'Folders', icon: Folder },
       { to: '/duplicates', label: 'Duplicates', icon: Copy },
       { to: '/trash', label: 'Trash', icon: Trash2 },
@@ -53,7 +55,7 @@ const BOTTOM: Item[] = [
 ]
 
 interface MiniStats {
-  images: { total: number; indexed: number; pending: number }
+  images: { total: number; indexed: number; pending: number; ready_pending: number }
   faces: { suggested: number; unrecognized: number }
   paused: boolean
   current_job: number | null
@@ -68,7 +70,7 @@ function useStatus() {
     queryFn: () => api.get<MiniStats>('/api/stats'),
     refetchInterval: (q) => {
       const d = q.state.data
-      return d && (d.current_job || (d.images.pending > 0 && !d.paused)) ? 4000 : 30_000
+      return d && (d.current_job || (d.images.ready_pending > 0 && !d.paused)) ? 4000 : 30_000
     },
   })
 }
@@ -88,7 +90,8 @@ function StatusCard({ compact, inSheet }: { compact?: boolean; inSheet?: boolean
   const done = d.images.indexed
   const pct = total ? Math.floor((done / total) * 100) : 0
   const offline = d.folders.filter((f) => f.status !== 'online').length
-  const working = !!d.current_job || (d.images.pending > 0 && !d.paused)
+  const ready = d.images.ready_pending
+  const working = !!d.current_job || (ready > 0 && !d.paused)
   let title: string
   let sub: string
   let tone = 'text-muted'
@@ -96,11 +99,15 @@ function StatusCard({ compact, inSheet }: { compact?: boolean; inSheet?: boolean
     title = 'No folders yet'
     sub = 'Add one in Settings'
   } else if (working) {
-    title = d.images.pending > 0 ? `Finding faces · ${pct}%` : 'Scanning folders…'
-    sub = d.images.pending > 0 ? `${d.images.pending.toLocaleString()} photos to go${d.eta_s ? ' · ' + fmtEta(d.eta_s) : ''}` : 'Looking for new photos'
+    title = ready > 0 ? `Finding faces · ${pct}%` : 'Indexing library…'
+    sub = ready > 0 ? `${ready.toLocaleString()} photos to go${d.eta_s ? ' · ' + fmtEta(d.eta_s) : ''}` : 'Local background processing'
     tone = 'text-accent'
   } else if (d.paused && d.images.pending > 0) {
     title = 'Indexing paused'
+    sub = `${d.images.pending.toLocaleString()} photos waiting`
+    tone = 'text-warn'
+  } else if (d.images.pending > 0) {
+    title = 'Waiting for folders'
     sub = `${d.images.pending.toLocaleString()} photos waiting`
     tone = 'text-warn'
   } else {
@@ -121,7 +128,7 @@ function StatusCard({ compact, inSheet }: { compact?: boolean; inSheet?: boolean
         {title}
       </div>
       <div className="text-[12px] text-muted truncate">{sub}</div>
-      {working && d.images.pending > 0 && (
+      {working && ready > 0 && (
         <div className="h-1 rounded-full bg-line overflow-hidden mt-2">
           <div className="h-full bg-accent transition-[width] duration-700" style={{ width: `${pct}%` }} />
         </div>

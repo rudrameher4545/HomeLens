@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight, Folder, FolderPlus, HardDrive, Home, Image a
 import { useState } from 'react'
 import { api, ApiError, qs } from '../lib/api'
 import { cn } from '../lib/utils'
-import { Button, Dialog, Input, useToast } from './ui'
+import { Button, Dialog, Input } from './ui'
+import { useToast } from '../lib/toast'
 
 interface Place { name: string; path: string; kind: 'home' | 'folder' | 'drive' }
 interface Listing {

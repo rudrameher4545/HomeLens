@@ -21,10 +21,10 @@ PORT=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('port'
 IP=$(ipconfig getifaddr en0 2>/dev/null || echo 192.168.1.2)
 DEFAULT_URL="https://$IP:$PORT/"
 
-rm -rf "$OUT"; mkdir -p "$OUT/res/raw" "$OUT/res/values" "$OUT/res/mipmap-xxxhdpi" "$OUT/gen" "$OUT/classes" "$OUT/compiled"
+rm -rf "$OUT"
+mkdir -p "$OUT/res/raw" "$OUT/res/values" "$OUT/res/mipmap-xxxhdpi" "$OUT/gen" "$OUT/classes" "$OUT/compiled"
 cp -R res/. "$OUT/res/"
-openssl x509 -in "$CA" -out "$OUT/res/raw/gallery_ca.pem" >/dev/null   # certificate only, re-encoded
-mv "$OUT/res/raw/gallery_ca.pem" "$OUT/res/raw/gallery_ca"
+openssl x509 -in "$CA" -out "$OUT/res/raw/gallery_ca"
 cp ../frontend/public/icon-192.png "$OUT/res/mipmap-xxxhdpi/ic_launcher.png"
 cat > "$OUT/res/values/strings.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
@@ -37,14 +37,14 @@ echo "Resources…"
   --java "$OUT/gen" --auto-add-overlay "$OUT/compiled/res.zip"
 
 echo "Java…"
-"$JDK/bin/javac" -nowarn -source 11 -target 11 -encoding UTF-8 -classpath "$PLATFORM" -d "$OUT/classes" \
-  $(find src "$OUT/gen" -name '*.java') 2>&1 | grep -v "bootstrap class path\|^warning\|^1 warning\|source value 11\|target value 11\|To suppress warnings" || true
-[ -n "$(find "$OUT/classes" -name 'MainActivity.class')" ] || { echo "javac failed"; exit 1; }
+"$JDK/bin/javac" -Xlint:-options -source 11 -target 11 -encoding UTF-8 -classpath "$PLATFORM" -d "$OUT/classes" \
+  $(find src "$OUT/gen" -name '*.java')
 "$BT/d8" --min-api 29 --lib "$PLATFORM" --output "$OUT" $(find "$OUT/classes" -name '*.class')
 (cd "$OUT" && zip -q unsigned.apk classes.dex)
 
 echo "Signing…"
-mkdir -p "$KEYDIR"; chmod 700 "$KEYDIR"
+mkdir -p "$KEYDIR"
+chmod 700 "$KEYDIR"
 if [ ! -f "$KEYDIR/signing.keystore" ]; then
   umask 077
   openssl rand -hex 24 > "$KEYDIR/keystore-password.txt"

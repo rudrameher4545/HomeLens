@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-12-06 · Target: MacBook Air M4, 16 GB · Spec: `Rudra_Gallery_AI_Master_Prompt_v2.txt` (Section 23 phases)
+Last updated: 2026-12-09 · Target: MacBook Air M4, 16 GB · Spec: `Rudra_Gallery_AI_Master_Prompt_v2.txt` (Section 23 phases)
 
 **Overall: not production-ready.** Phases 1–4 pass their gates. Phases 5–7 are partly done: they still need
 a phone on the same Wi-Fi, a labelled photo set and other real hardware to finish.
@@ -12,18 +12,18 @@ a phone on the same Wi-Fi, a labelled photo set and other real hardware to finis
 | 1 | Foundation: schema + migrations, safe scanner, thumbnails, file-safety rules | Fixture import, originals byte-identical, traversal/symlink rejection, SSD offline handling, resumable scan: all tested | ✅ passed |
 | 2 | Gallery: auth, keyset pagination, thumbnails, viewer, favourites, trash, albums, folders, duplicates, backups | API + security tests, browser walkthrough, 100k-row query benchmark | ✅ passed |
 | 3 | Face pipeline: SCRFD + ArcFace (ONNX, CoreML EP), alignment, quality, resumable indexing | Real-model tests (counts, embeddings, invariance, interruption) | ✅ passed |
-| 4 | People: clustering, naming, confirm/reject/split/merge, references, review queue, calibration, person search | Recognition-safety + workflow tests; UI walkthrough | ✅ passed (logic). **Accuracy not validated** |
+| 4 | People: clustering, naming, confirm/reject/split/merge, references, review queue, calibration, person search | Recognition-safety + workflow tests; UI walkthrough | ✅ Passed logic checks. Production clustering measured on an LFW sample. Owner-library recognition remains pending. |
 | 5 | LAN + HTTPS, PWA, scripts, keep-awake, LaunchAgent | Phone reaches the Mac over Wi-Fi with a trusted CA | 🟡 partial: HTTPS + CA checked over loopback, scripts and `install.sh` run end-to-end; **phone over Wi-Fi not tested**, LaunchAgent not installed |
-| 6 | Search, duplicates, dashboard, settings, privacy controls | Feature tests | 🟡 partial: everything listed works and is tested, except CLIP/semantic search, which is **not implemented** (the UI says so) |
-| 7 | Evaluation, benchmarks, docs, release gates | Measured metrics, eval on labelled data | 🟡 partial: benchmarks measured, docs written; recognition eval **not run** (no dataset); no Playwright e2e suite |
+| 6 | Search, duplicates, dashboard, settings, privacy controls | Feature tests | ✅ MobileCLIP scene search, map, memories and local editing verified in Chrome. Claude flows verified with fixture responses. |
+| 7 | Evaluation, benchmarks, docs, release gates | Measured metrics, eval on labelled data | 🟡 M4 scale and file benchmarks and a labeled clustering sample recorded. A full M2 run and owner-library recognition evaluation remain pending. |
 
 ## Release gates (Section 23)
 
 | Gate | Status |
 |---|---|
-| Automated tests pass | ✅ 49/49 backend; tsc/build pass; lint 0 errors |
+| Automated tests pass | ✅ 61/61 backend, TypeScript and production build pass, lint reports zero errors |
 | Originals never modified or deleted | ✅ tested (byte-identical hashes); physical delete deliberately not implemented |
-| No outbound network at runtime | ✅ audited (model download only at install) |
+| Offline gallery flows | ✅ Measured on the M4. See [submission evidence](docs/SUBMISSION.md) for the capture and opt-in Claude scope. |
 | Auth on every private endpoint | ✅ tested |
 | LAN only over HTTPS | ✅ enforced and tested; ⏳ real phone pending |
 | Recognition precision measured on owner data | ⏳ pending (`scripts/evaluate_recognition.py`) |
@@ -42,13 +42,13 @@ a phone on the same Wi-Fi, a labelled photo set and other real hardware to finis
 - Android app (`android/`) builds and its signature is verified, but it has **not been run on a phone or emulator yet**
   (the installed emulator system image is incomplete).
 
-- Semantic (CLIP) search not implemented. RAW formats (CR2/NEF/ARW/DNG) are not decoded.
+- Scene search requires Apple Silicon and the installed MobileCLIP models. RAW formats (CR2/NEF/ARW/DNG) are not decoded.
 - No physical delete or move of originals (by design). Trash is app-level only.
 - Thumbnail cache eviction is an approximate LRU based on atime.
 - No thermal monitoring: indexing backs off on browsing activity and memory pressure only.
 - Backups made before a face-data purge still contain embeddings until deleted.
 - Single owner account. No multi-user support.
-- Main JS chunk is 661 kB (212 kB gzip). Routes are lazy-loaded; could be split further.
+- Main JS chunk is 726 kB (233 kB gzip). The map loads as a separate route chunk.
 - The InsightFace model weights are licensed for non-commercial use only.
 
 ## Next actions

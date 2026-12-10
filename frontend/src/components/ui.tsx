@@ -2,8 +2,9 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
-import { createContext, forwardRef, useCallback, useContext, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useCallback, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { tick } from '../lib/haptics'
+import { ToastContext, type ToastTone } from '../lib/toast'
 import { cn } from '../lib/utils'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'glass'
@@ -120,19 +121,17 @@ export function Dialog({ open, onOpenChange, title, children, wide }: { open: bo
 }
 
 // ---- toasts
-type Toast = { id: number; text: string; tone?: 'ok' | 'err' }
-const ToastCtx = createContext<(text: string, tone?: 'ok' | 'err') => void>(() => {})
-export const useToast = () => useContext(ToastCtx)
+type Toast = { id: number; text: string; tone?: ToastTone }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
-  const push = useCallback((text: string, tone?: 'ok' | 'err') => {
+  const push = useCallback((text: string, tone?: ToastTone) => {
     const id = Date.now() + Math.random()
     setToasts((t) => [...t, { id, text, tone }])
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200)
   }, [])
   return (
-    <ToastCtx.Provider value={push}>
+    <ToastContext.Provider value={push}>
       {children}
       <div className="fixed z-[100] left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 flex flex-col items-center gap-2 pointer-events-none">
         <AnimatePresence>
@@ -149,7 +148,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           ))}
         </AnimatePresence>
       </div>
-    </ToastCtx.Provider>
+    </ToastContext.Provider>
   )
 }
 

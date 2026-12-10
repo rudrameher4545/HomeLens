@@ -2,8 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, FolderPlus, HardDrive, RefreshCcw, ShieldCheck, Trash2, WifiOff } from 'lucide-react'
 import { useState } from 'react'
 import FolderPicker from '../components/FolderPicker'
-import { Button, Dialog, Input, PageHeader, Row, Section, Switch, useToast } from '../components/ui'
-import { api, setCsrf, type Folder } from '../lib/api'
+import { Button, Dialog, Input, PageHeader, Row, Section, Switch } from '../components/ui'
+import { useToast } from '../lib/toast'
+import { api, discoveryOptions, setCsrf, type Folder } from '../lib/api'
 import { useTheme, type Theme } from '../lib/theme'
 import { cn, fmtBytes, fmtDate } from '../lib/utils'
 
@@ -23,6 +24,7 @@ interface SettingsResp {
 
 export default function SettingsPage() {
   const q = useQuery({ queryKey: ['settings'], queryFn: () => api.get<SettingsResp>('/api/settings') })
+  const options = useQuery({ queryKey: ['discovery-options'], queryFn: discoveryOptions })
   const qc = useQueryClient()
   const toast = useToast()
   const [theme, setTheme] = useTheme()
@@ -43,6 +45,14 @@ export default function SettingsPage() {
     <div className="pb-20">
       <PageHeader title="Settings" />
       <div className="stagger px-4 md:px-8 max-w-3xl">
+        <Section title="Privacy" desc="Original photos are never modified. Local search, maps, memories and editing run on your Mac.">
+          <Row label="Claude text features" hint="Only the query text or approved album metadata is sent to Claude.">
+            <span className="text-sm text-muted">{options.data ? (options.data.claude ? 'Available on request' : 'Off') : '—'}</span>
+          </Row>
+          <Row label="ChatGPT photo export" hint="Enable with RG_CHATGPT_EXPORT=1 on the Mac and restart.">
+            <span className="text-sm text-muted">{options.data ? (options.data.chatgpt_export ? 'Available on request' : 'Off') : '—'}</span>
+          </Row>
+        </Section>
         <FoldersSection />
         <AndroidSection />
 
@@ -80,7 +90,7 @@ export default function SettingsPage() {
                   <option value={0.4}>High (0.40)</option><option value={0.5}>Normal (0.50)</option><option value={0.6}>Low (0.60)</option><option value={0.7}>Very low (0.70)</option>
                 </select>
               </Row>
-              <Row label="Detector resolution" hint="Higher finds smaller faces in group photos, slower.">
+              <Row label="Detector resolution" hint="640 px checks promising group photos again at 1280 px. A higher setting applies that resolution to every photo.">
                 <select className={sel} value={s.det_input_size} onChange={(e) => patch({ det_input_size: Number(e.target.value) })}>
                   {[480, 640, 800, 960, 1280].map((v) => <option key={v} value={v}>{v}px</option>)}
                 </select>

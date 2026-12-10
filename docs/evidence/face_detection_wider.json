@@ -1,0 +1,39 @@
+{
+  "machine": "arm64",
+  "cpu": "Apple M4",
+  "dataset_revision": "db171f1b7fedf4d3453e81297ff02f9915356d19",
+  "sample": "Seed 42, 80 images with >=3 valid faces and 80 with fewer",
+  "images": 160,
+  "detector": "SCRFD-10G CoreML",
+  "min_face_px": 24,
+  "confidence": 0.5,
+  "match_iou": 0.5,
+  "results": {
+    "baseline": {
+      "tp": 766,
+      "fp": 30,
+      "pc": 96.23,
+      "recall": 81.93,
+      "faces": 935,
+      "small_tp": 432,
+      "small_faces": 576,
+      "small_recall": 75.0,
+      "p50_ms": 7.31,
+      "p95_ms": 8.99,
+      "mean_ms": 7.61
+    },
+    "adaptive": {
+      "tp": 796,
+      "fp": 37,
+      "pc": 95.56,
+      "recall": 85.13,
+      "faces": 935,
+      "small_tp": 456,
+      "small_faces": 576,
+      "small_recall": 79.17,
+      "p50_ms": 30.87,
+      "p95_ms": 33.08,
+      "mean_ms": 32.75
+    }
+  }
+}

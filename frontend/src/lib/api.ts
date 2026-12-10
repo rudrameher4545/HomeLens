@@ -18,7 +18,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, url: string, body?: unknown, binary = false): Promise<T> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (method !== 'GET' && csrfToken) headers['x-csrf-token'] = csrfToken
@@ -40,15 +40,20 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     throw new ApiError(res.status, msg)
   }
   const ct = res.headers.get('content-type') || ''
-  return (ct.includes('application/json') ? res.json() : (res.text() as unknown)) as Promise<T>
+  return (binary ? res.blob() : ct.includes('application/json') ? res.json() : res.text()) as Promise<T>
 }
 
 export const api = {
   get: <T>(url: string) => request<T>('GET', url),
   post: <T>(url: string, body?: unknown) => request<T>('POST', url, body ?? {}),
+  postBlob: (url: string, body: unknown) => request<Blob>('POST', url, body, true),
   patch: <T>(url: string, body: unknown) => request<T>('PATCH', url, body),
   put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
   del: <T>(url: string) => request<T>('DELETE', url),
+}
+
+export function discoveryOptions() {
+  return api.get<{ claude: boolean; chatgpt_export: boolean; semantic: boolean }>('/api/discovery/options')
 }
 
 export function qs(params: Record<string, string | number | boolean | undefined | null | (string | number)[]>) {

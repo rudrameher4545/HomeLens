@@ -213,7 +213,8 @@ def scan_folder(db: DB, cfg: Config, folder_id: int,
                         if not same_content:
                             # content changed: old detections are invalid
                             c.execute(text("DELETE FROM faces WHERE image_id=:id"), {"id": prev["id"]})
-                            c.execute(text("""UPDATE images SET face_status=:fs, face_model=NULL,
+                            c.execute(text("DELETE FROM scene_embeddings WHERE image_id=:id"), {"id": prev["id"]})
+                            c.execute(text("""UPDATE images SET face_status=:fs, face_model=NULL, place=NULL,
                                 face_count=0, face_attempts=0, face_error=NULL WHERE id=:id"""),
                                       {"id": prev["id"], "fs": params["fs"]})
                         image_id = prev["id"]

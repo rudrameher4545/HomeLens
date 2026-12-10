@@ -1,25 +1,77 @@
 # Rudra Gallery AI
 
-A private, local photo gallery with on-device face recognition for macOS (Apple Silicon). Your originals stay
-where they are (internal disk or an external SSD), nothing is uploaded anywhere, and phones/tablets on your
-Wi-Fi can browse the library over encrypted HTTPS.
+**Original photos are never modified.** Rudra Gallery indexes your library in place on your Mac, and local edits
+download as separate copies. Phones and tablets on your Wi-Fi can browse over encrypted HTTPS.
 
-> Status: core application implemented and tested on the target Mac (MacBook Air M4, 16 GB). Recognition
-> accuracy has **not** been validated on a labelled dataset yet — see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+**“Claude dimaag hai, photos kabhi nahi dekhta.”** Claude is optional. It receives the query text you submit or
+album metadata you approve. The Mac indexes, searches and displays the photos.
 
-## Install
+See the [submission and demo](docs/SUBMISSION.md) and [benchmark evidence](docs/BENCHMARKS.md).
 
-Requirements: macOS on Apple Silicon, [uv](https://docs.astral.sh/uv/) (`brew install uv`), Node.js 20+ (`brew install node`).
+## Quick start
+
+Use a Mac with Apple Silicon, Git, [uv](https://docs.astral.sh/uv/), and Node.js 22.12 or later. With Homebrew, install `uv` and `node` as shown below. The first install needs internet access to fetch dependencies and models. `uv` manages Python 3.12. For video metadata and thumbnails, also install `ffmpeg` with `brew install ffmpeg`.
 
 ```bash
+brew install uv node
+git clone https://github.com/rudrameher4545/ImageWEB.git
+cd ImageWEB
 ./install.sh
+./start.sh
+open http://localhost:8080
 ```
 
-This creates the Python 3.12 environment (pinned by `uv.lock`), builds the frontend, downloads and checksum-verifies
-the face models (~290 MB download, ~190 MB kept) and runs database migrations. After this, the app needs no internet.
+1. Open the gallery on the Mac and create the owner password. First-run setup is available from the Mac itself.
+2. Go to **Settings → Library folders → Add folder or drive…** and pick a folder of photos or an attached drive.
+3. Open **Overview** to watch scanning and face indexing. **Photos** fills as the scan runs. Face groups and scene search results appear as their background jobs finish.
+4. Open **Name Faces** to label faces and **Review Matches** to confirm or reject suggestions. Open **Search → Scenes** and try a subject you know is in the library. **Map** requires photos with GPS metadata, and **Memories** requires photos from this calendar date in an earlier year.
+
+To try the gallery with sample images, run `.venv/bin/python scripts/make_demo_library.py "$HOME/RudraGalleryDemo" --synthetic 12` after installation and add that folder in Settings.
+
+`install.sh` syncs the locked dependencies, builds React, installs the face models and MobileCLIP-S0 encoders, and migrates SQLite. The full face-model archive is about 288 MB, and MobileCLIP uses about 109 MB. You can rerun `./install.sh` when upgrading and then run `./restart.sh` to use the new build and backfill existing photos.
 
 **Model licence:** the InsightFace `buffalo_l` weights (SCRFD detector, ArcFace recogniser) are licensed for
 non-commercial research use only. This app uses them for private, personal photo organisation.
+MobileCLIP model weights use [Apple's separate model license](https://github.com/apple/ml-mobileclip/blob/main/LICENSE_weights_data).
+
+## How it works
+
+```mermaid
+flowchart LR
+    Mac[Mac browser] <-->|Local HTTP or HTTPS| API
+    Phone[Phone browser or Android app] <-->|Optional Wi-Fi HTTPS| API
+    subgraph Host[Gallery Mac]
+        API[FastAPI serves React and the API]
+        Originals[Photo and video folders]
+        Worker[Background scan and indexing]
+        DB[(SQLite catalog and job queue)]
+        Cache[Thumbnails and face crops]
+        Originals -->|Read files and EXIF| Worker
+        Worker -->|Face and scene analysis on Mac| DB
+        Worker --> Cache
+        API <-->|Queries and job requests| DB
+        Cache --> API
+        Originals -->|Read on request| API
+    end
+    API -.->|Approved query text or album metadata| Claude[Optional Claude API]
+```
+
+The worker reads originals in place, builds previews and records dates, GPS coordinates and duplicate hashes. It runs local face recognition and MobileCLIP scene indexing, then stores results in SQLite. FastAPI serves the React interface and looks up photos in that index. The offline map uses bundled data and the photos' own GPS coordinates. Local editing downloads a separate file. See [Architecture](docs/ARCHITECTURE.md) for the recognition rules, security boundaries and recovery behavior.
+
+## Search, memories and editing
+
+- **Search → Scenes** ranks photos for descriptions like “sunset”, “birthday cake” or “dog” with both MobileCLIP
+  encoders running in Core ML on the Mac. The background worker indexes new and existing photos. The same worker
+  estimates smiles on detected faces using OpenCV.
+- **Map** uses EXIF GPS coordinates and a bundled Natural Earth outline. Approximate city, region and country
+  labels come from a bundled GeoNames snapshot. **Memories** shows photos captured on today's date in earlier years.
+- **Edit photo** adjusts brightness, contrast and saturation. Rotate updates the gallery view. Download creates a
+  separate JPEG without the source EXIF metadata.
+- To enable **Ask Claude** and **Draft album story**, set `ANTHROPIC_API_KEY` (optionally `RG_CLAUDE_MODEL`) in
+  `.env` and restart. Each action requests approval before sending text. Name a face **Maa** in People to resolve
+  queries about her locally. Review and edit album drafts before saving them.
+- Optional ChatGPT photo export is independent of Claude. Set `RG_CHATGPT_EXPORT=1` in `.env` and restart to
+  make **Export to ChatGPT** available from the editor. Sharing a photo to ChatGPT can disclose the photo.
 
 ## Start / stop
 
@@ -35,9 +87,7 @@ non-commercial research use only. This app uses them for private, personal photo
 ./restart.sh
 ```
 
-`start.sh` prints the status banner: desktop URL, Wi-Fi URLs + QR code (when LAN is enabled), data folder, model status and
-configured folders. Then open **http://localhost:8080** on the Mac and create the owner password (first-run setup is only
-accepted from the Mac itself). Add photo folders in **Settings → Library folders**.
+`start.sh` prints the desktop URL, data folder, model status and configured folders. When Wi-Fi access is enabled, it also prints a QR code. Use the printed URL if you changed the port or enabled HTTPS. On startup problems, run `./start.sh --foreground` while the gallery is stopped, or check `logs/stdout.log` in the data folder. If a folder cannot be read, verify the drive is mounted and macOS grants your terminal access to the folder.
 
 Optional auto-start at login: `scripts/install_launchagent.sh` (remove with `scripts/install_launchagent.sh remove`).
 
@@ -100,13 +150,7 @@ copied in at build time) and refuses any other certificate. Photos are never sto
 
 ## Development
 
-```bash
-PYTHONPATH=backend .venv/bin/python -m rudra_gallery.main      # API + built frontend on :8080
-```
-
-```bash
-cd frontend && npm run dev                                       # Vite on :5173, proxies /api to :8080
-```
+Run `./start.sh` for the API on the default local HTTP port 8080. In a second terminal, run `cd frontend && npm run dev` and open `http://localhost:5173` for Vite hot reload. The dev proxy targets `http://127.0.0.1:8080`, so use the local HTTP configuration for this workflow.
 
 Tests and checks (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)):
 
@@ -115,7 +159,7 @@ Tests and checks (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)):
 ```
 
 ```bash
-cd frontend && npx tsc -b && npm run build && npx oxlint src
+(cd frontend && npm run build && npm run lint -- src)
 ```
 
 Evaluate recognition on your own labelled photos (one folder per person, plus `_unknown/`):

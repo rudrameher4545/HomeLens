@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Cpu, Database, HardDrive, Pause, Play, RefreshCcw, RotateCcw, ScanFace, Sparkles, Target, Trash } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Button, PageHeader, Skeleton, useToast } from '../components/ui'
+import { Button, PageHeader, Skeleton } from '../components/ui'
+import { useToast } from '../lib/toast'
 import { api } from '../lib/api'
 import { cn, fmtBytes, fmtDate, fmtDuration } from '../lib/utils'
 

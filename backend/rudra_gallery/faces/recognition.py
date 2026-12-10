@@ -61,7 +61,7 @@ class ReferenceIndex:
         self.person_ids: list[int] = []
         self.refs: dict[int, np.ndarray] = {}
         self.negs: dict[int, np.ndarray] = {}
-        rows = db.all(f"""
+        rows = db.all("""
             SELECT a.person_id, f.id AS face_id, f.quality, e.vector,
                    CASE WHEN r.face_id IS NOT NULL THEN 1 ELSE 0 END AS explicit_ref,
                    COALESCE(r.pinned, 0) AS pinned
@@ -154,7 +154,7 @@ def run_recognition(db: DB, face_ids: list[int] | None = None, should_stop=None)
                 if index.person_ids:
                     state, pid, s, m = decide(sc[i], index.person_ids, rejected.get(fid, set()),
                                               quality.get(fid, 0.0),
-                                              lambda p, i=i: float(index.neg_max(p, cmat[i:i + 1])[0]), th)
+                                              lambda p, i=i, batch=cmat: float(index.neg_max(p, batch[i:i + 1])[0]), th)
                 else:
                     state, pid, s, m = None, None, 0.0, 0.0
                 if state is None:
@@ -179,23 +179,23 @@ def cluster_unknown(db: DB, threshold: float = S.CLUSTER_THRESHOLD, k: int = 10,
                WHERE a.face_id=f.id AND a.state IN ('confirmed','auto'))"""
     ids, mat = load_embeddings(db, where, q=S.CLUSTER_MIN_QUALITY)
     n = len(ids)
-    with db.tx() as c:
-        c.execute(text("UPDATE faces SET cluster_id=NULL WHERE cluster_id IS NOT NULL"))
     if n < 2:
+        db.exec("UPDATE faces SET cluster_id=NULL WHERE cluster_id IS NOT NULL")
         return {"faces": n, "clusters": 0}
     kk = min(k, n - 1)
     nbrs = np.zeros((n, kk), np.int64)
     nsim = np.zeros((n, kk), np.float32)
-    CH = 4096
-    for s in range(0, n, CH):
+    # Bound simultaneous float scores and int64 partition indices to about 24 MB.
+    chunk = max(1, min(4096, 2_000_000 // n))
+    for s in range(0, n, chunk):
         if should_stop and should_stop():
             return {"faces": n, "clusters": 0, "aborted": True}
-        sims = mat[s:s + CH] @ mat.T
+        sims = mat[s:s + chunk] @ mat.T
         for i in range(sims.shape[0]):
             sims[i, s + i] = -1
-        idx = np.argpartition(-sims, kk - 1, axis=1)[:, :kk]
-        nbrs[s:s + CH] = idx
-        nsim[s:s + CH] = np.take_along_axis(sims, idx, axis=1)
+        idx = np.argpartition(sims, -kk, axis=1)[:, -kk:]
+        nbrs[s:s + chunk] = idx
+        nsim[s:s + chunk] = np.take_along_axis(sims, idx, axis=1)
     neighbour_sets = [set(row.tolist()) for row in nbrs]
     parent = list(range(n))
 
@@ -206,6 +206,8 @@ def cluster_unknown(db: DB, threshold: float = S.CLUSTER_THRESHOLD, k: int = 10,
         return x
 
     for i in range(n):
+        if i % 1024 == 0 and should_stop and should_stop():
+            return {"faces": n, "clusters": 0, "aborted": True}
         for j, sv in zip(nbrs[i], nsim[i]):
             if sv >= threshold and i in neighbour_sets[j]:
                 ri, rj = find(i), find(int(j))
@@ -220,15 +222,16 @@ def cluster_unknown(db: DB, threshold: float = S.CLUSTER_THRESHOLD, k: int = 10,
             continue
         sub = mat[members]
         if len(members) > 2:
-            sim = sub @ sub.T
-            np.fill_diagonal(sim, np.nan)
-            mean_sim = np.nanmean(sim, axis=1)
+            mean_sim = (sub @ sub.sum(axis=0) - np.einsum("ij,ij->i", sub, sub)) / (len(members) - 1)
             keep = [m for m, ms in zip(members, mean_sim) if ms >= threshold - 0.12]
         else:
             keep = members
         if len(keep) >= 2:
             clusters.append(keep)
+    if should_stop and should_stop():
+        return {"faces": n, "clusters": 0, "aborted": True}
     with db.tx() as c:
+        c.execute(text("UPDATE faces SET cluster_id=NULL WHERE cluster_id IS NOT NULL"))
         for members in clusters:
             fids = [int(ids[m]) for m in members]
             cid = min(fids)

@@ -10,6 +10,7 @@ import android.provider.OpenableColumns;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.util.Locale;
 
 /**
  * Serves photos staged in cache/share/ to the app the user shares them with (e.g. ChatGPT), read-only,
@@ -53,7 +54,8 @@ public class ShareProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        String n = uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment().toLowerCase();
+        String name = uri.getLastPathSegment();
+        String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
         if (n.endsWith(".png")) return "image/png";
         if (n.endsWith(".webp")) return "image/webp";
         return "image/jpeg";

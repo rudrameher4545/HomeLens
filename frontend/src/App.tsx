@@ -13,6 +13,8 @@ const PeoplePage = lazy(() => import('./pages/People'))
 const PersonPage = lazy(() => import('./pages/Person'))
 const AlbumsPage = lazy(() => import('./pages/Albums'))
 const AlbumPage = lazy(() => import('./pages/Album'))
+const MapPage = lazy(() => import('./pages/Map'))
+const MemoriesPage = lazy(() => import('./pages/Memories'))
 const FoldersPage = lazy(() => import('./pages/Folders'))
 const DuplicatesPage = lazy(() => import('./pages/Duplicates'))
 const UnknownPage = lazy(() => import('./pages/Unknown'))
@@ -64,6 +66,8 @@ function Shell() {
           <Route path="/unknown" element={<UnknownPage />} />
           <Route path="/albums" element={<AlbumsPage />} />
           <Route path="/albums/:id" element={<AlbumPage />} />
+          <Route path="/map" element={<MapPage />} />
+          <Route path="/memories" element={<MemoriesPage />} />
           <Route path="/folders" element={<FoldersPage />} />
           <Route path="/duplicates" element={<DuplicatesPage />} />
           <Route path="/search" element={<SearchPage />} />

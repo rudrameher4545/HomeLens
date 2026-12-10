@@ -3,7 +3,8 @@ import { motion } from 'framer-motion'
 import { Download, FolderPlus, Heart, HeartOff, RotateCcw, Tag, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { api, originalUrl, type Album } from '../lib/api'
-import { Button, Dialog, Input, useToast } from './ui'
+import { Button, Dialog, Input } from './ui'
+import { useToast } from '../lib/toast'
 
 export default function SelectionBar({ ids, onDone, trashMode, onChanged }: { ids: number[]; onDone: () => void; trashMode?: boolean; onChanged: () => void }) {
   const toast = useToast()

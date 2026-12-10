@@ -20,11 +20,20 @@ from . import imaging, scanner
 from . import settings as S
 from .config import Config
 from .db import DB
+from .discovery import MobileClip, index_discovery
 
 log = logging.getLogger(__name__)
 
-PRIORITY = {"scan": 0, "faces": 1, "recognize": 2, "cluster": 3, "calibrate": 4}
+PRIORITY = {"scan": 0, "faces": 1, "recognize": 2, "cluster": 3, "calibrate": 4, "discover": 5}
 MAX_FACE_ATTEMPTS = 3
+
+
+def _same_box(candidate, previous) -> bool:
+    x1, y1, x2, y2 = candidate
+    a1, b1, a2, b2 = previous
+    intersection = max(0, min(x2, a2) - max(x1, a1)) * max(0, min(y2, b2) - max(y1, b1))
+    smaller = min((x2 - x1) * (y2 - y1), (a2 - a1) * (b2 - b1))
+    return smaller > 0 and intersection >= 0.60 * smaller
 
 
 class Activity:
@@ -35,6 +44,7 @@ class Worker:
     def __init__(self, db: DB, cfg: Config):
         self.db = db
         self.cfg = cfg
+        self.clip = MobileClip(cfg.models_dir)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -48,6 +58,9 @@ class Worker:
     def start(self) -> None:
         with self.db.tx() as c:  # resume interrupted jobs
             c.execute(text("UPDATE processing_jobs SET status='queued' WHERE status='running'"))
+        if self.engine_status()["models_present"]:
+            self.enqueue("faces")
+        self.enqueue("discover")
         self._thread = threading.Thread(target=self._loop, name="rg-worker", daemon=True)
         self._thread.start()
 
@@ -67,7 +80,8 @@ class Worker:
             prov = S.get(self.db, "ai_provider")
             prov = "coreml" if prov == "auto" else prov
             try:
-                self._engine = FaceEngine(self.cfg.models_dir, prov, threads=4)
+                self._engine = FaceEngine(self.cfg.models_dir, prov, threads=4,
+                                          detector_size=S.get(self.db, "det_input_size"))
                 self._engine_error = None
             except Exception as e:
                 self._engine_error = str(e)
@@ -152,7 +166,8 @@ class Worker:
             # derived follow-up work
             pending = self.db.scalar(
                 """SELECT COUNT(*) FROM images i JOIN folders fo ON fo.id=i.folder_id WHERE i.face_status='pending'
-                   AND i.status='ok' AND i.media_kind='image' AND i.trashed_at IS NULL AND i.missing_since IS NULL AND fo.status='online'""")
+                   AND i.status='ok' AND i.media_kind='image' AND i.trashed_at IS NULL AND i.missing_since IS NULL
+                   AND fo.status='online' AND fo.enabled=1""")
             if pending and self.engine_status()["models_present"]:
                 self.enqueue("faces")
                 return self._next_job()
@@ -173,12 +188,17 @@ class Worker:
                 result = self._job_scan(jid, params, stop)
             elif kind == "faces":
                 result = self._job_faces(jid, stop)
+            elif kind == "discover":
+                result = index_discovery(self.db, self.cfg.thumbs_dir, self.clip, stop, self._yield_to_browsing,
+                                         lambda done, total, failed: self._progress(jid, done, total, failed))
             elif kind == "recognize":
                 from .faces.recognition import run_recognition
                 result = run_recognition(self.db, should_stop=stop)
             elif kind == "cluster":
                 from .faces.recognition import cluster_unknown
                 result = cluster_unknown(self.db, should_stop=stop)
+                if result.get("aborted"):
+                    raise scanner.ScanAborted()
             elif kind == "calibrate":
                 from .faces.recognition import calibrate
                 result = calibrate(self.db)
@@ -208,8 +228,10 @@ class Worker:
     def _follow_up(self, kind: str, result) -> None:
         if kind == "scan":
             self.enqueue("faces")
+            self.enqueue("discover")
         elif kind == "faces" and result and result.get("processed"):
             self.enqueue("recognize")
+            self.enqueue("discover")
         elif kind == "recognize":
             self.enqueue("cluster")
 
@@ -230,21 +252,27 @@ class Worker:
         from .faces.engine import EMBED_DIM, MODEL_ID, PREPROCESS_VERSION, face_to_row
         engine = self.engine()
         s = S.get_all(self.db)
-        base = """FROM images i JOIN folders fo ON fo.id=i.folder_id WHERE i.face_status='pending' AND i.status='ok'
-                  AND i.media_kind='image' AND i.trashed_at IS NULL AND i.missing_since IS NULL AND fo.status='online'"""
-        total = self.db.scalar("SELECT COUNT(*) " + base)
+        base = """FROM images i JOIN folders fo ON fo.id=i.folder_id WHERE i.status='ok'
+                  AND i.media_kind='image' AND i.trashed_at IS NULL AND i.missing_since IS NULL
+                  AND fo.status='online' AND fo.enabled=1 AND
+                  (i.face_status='pending' OR (:adaptive AND i.face_status='done' AND i.face_detection_version<:version
+                     AND (i.width>=:min_px OR i.height>=:min_px)))"""
+        filters = {"adaptive": s["det_input_size"] == 640, "version": S.FACE_DETECTION_VERSION,
+                   "min_px": S.FACE_DETAIL_MIN_SIDE}
+        total = self.db.scalar("SELECT COUNT(*) " + base, **filters)
         done = failed = 0
         processed = 0
         self._progress(jid, 0, total, 0)
         while not stop():
-            batch = self.db.all("SELECT i.id, i.rel_path, i.width, i.height, i.face_attempts, fo.path AS root " + base +
-                                " ORDER BY i.id LIMIT 16")
+            batch = self.db.all("SELECT i.id, i.rel_path, i.width, i.face_status, i.face_attempts, fo.path AS root " +
+                                base + " ORDER BY i.id LIMIT 16", **filters)
             if not batch:
                 break
             for im in batch:
                 if stop():
                     break
                 self._yield_to_browsing()
+                refresh = im["face_status"] == "done"
                 try:
                     from .safety import safe_join
                     p = safe_join(im["root"], im["rel_path"])
@@ -255,8 +283,13 @@ class Worker:
                                            min_face_px=s["min_face_px"])
                     now = time.time()
                     with self.db.tx() as c:
-                        # idempotent: replace any partial detections from the same model
-                        c.execute(text("DELETE FROM faces WHERE image_id=:i"), {"i": im["id"]})
+                        if refresh:
+                            # Preserve face IDs, assignments, reference pins and rejection history.
+                            known = c.execute(text("SELECT x1,y1,x2,y2 FROM faces WHERE image_id=:i"),
+                                              {"i": im["id"]}).fetchall()
+                            faces = [f for f in faces if not any(_same_box(f.bbox, box) for box in known)]
+                        else:
+                            c.execute(text("DELETE FROM faces WHERE image_id=:i"), {"i": im["id"]})
                         for f in faces:
                             row = face_to_row(f)
                             r = c.execute(text("""INSERT INTO faces(image_id, model_id, x1,y1,x2,y2, det_score,
@@ -266,17 +299,22 @@ class Worker:
                             c.execute(text("""INSERT INTO face_embeddings(face_id, model_id, preprocess, dim, vector)
                                 VALUES(:f,:m,:p,:d,:v)"""), {"f": r.lastrowid, "m": MODEL_ID, "p": PREPROCESS_VERSION,
                                                               "d": EMBED_DIM, "v": f.embedding.astype("float32").tobytes()})
-                        c.execute(text("""UPDATE images SET face_status='done', face_model=:m, face_count=:n,
-                            face_error=NULL WHERE id=:i"""), {"m": MODEL_ID, "n": len(faces), "i": im["id"]})
+                        c.execute(text("""UPDATE images SET face_status='done', face_model=:m,
+                            face_count=(SELECT COUNT(*) FROM faces WHERE image_id=:i),
+                            face_detection_version=:v, face_error=NULL, face_attempts=0 WHERE id=:i"""),
+                                  {"m": MODEL_ID, "v": S.FACE_DETECTION_VERSION, "i": im["id"]})
                     processed += 1
                     self.rate.append(time.time())
                 except Exception as e:
                     failed += 1
                     att = im["face_attempts"] + 1
                     self.db.exec("""UPDATE images SET face_attempts=:a, face_error=:e,
-                                    face_status=CASE WHEN :a >= :mx THEN 'failed' ELSE face_status END WHERE id=:i""",
-                                 a=att, e=f"{type(e).__name__}: {e}"[:500], mx=MAX_FACE_ATTEMPTS, i=im["id"])
-                    if att < MAX_FACE_ATTEMPTS:
+                                    face_detection_version=CASE WHEN :refresh THEN :v ELSE face_detection_version END,
+                                    face_status=CASE WHEN NOT :refresh AND :a>=:mx THEN 'failed' ELSE face_status END
+                                    WHERE id=:i""",
+                                 a=att, e=f"{type(e).__name__}: {e}"[:500], mx=MAX_FACE_ATTEMPTS, i=im["id"],
+                                 refresh=refresh, v=S.FACE_DETECTION_VERSION)
+                    if not refresh and att < MAX_FACE_ATTEMPTS:
                         # leave pending but avoid hot-looping on the same file in this run
                         time.sleep(0.05)
                 done += 1

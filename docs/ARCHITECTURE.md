@@ -2,17 +2,22 @@
 
 ## Overview
 
-One process, one origin: a FastAPI app (Uvicorn) serves the JSON API under `/api/*` and the built React SPA. A single
-background worker thread runs persistent jobs. SQLite (WAL) is the source of truth; everything else (thumbnails, face
-crops, the in-memory reference index, clusters) is derived and rebuildable.
+FastAPI (Uvicorn) serves the JSON API under `/api/*` and the built React app on the same origin. A background worker thread runs persistent jobs. SQLite in WAL mode stores the catalog, user decisions, derived indexes and job state. Thumbnails, face crops and the reference index can be rebuilt.
 
+```mermaid
+flowchart TD
+    Folders[Allowlisted folders] -->|Read originals| Scan[Scan files and EXIF]
+    Scan --> Previews[WebP thumbnails]
+    Scan --> Catalog[(SQLite catalog and jobs)]
+    Catalog --> Faces[SCRFD detection and ArcFace embeddings]
+    Catalog --> Scenes[MobileCLIP image embeddings and OpenCV smile estimates]
+    Faces --> Match[Recognize named people and cluster unknown faces]
+    Match --> Results[People and review queues]
+    Scenes --> Discovery[Scene search and smile filters]
+    Catalog --> Views[Photos, duplicates, map and memories]
 ```
-Browser (React SPA) ──HTTPS/HTTP same origin──> FastAPI (GuardMiddleware: IP/Host/Origin/auth/CSRF/headers)
-                                                   │            │
-                                    SQLite (WAL) <─┘            └─> Worker thread: scan → faces → recognize → cluster
-                                                                         │ ONNX Runtime (CoreML EP / CPU)
-Originals (read-only, allowlisted roots) ──────────────────────────────> │ thumbnails/crops → data dir
-```
+
+Map and Memories query metadata in the catalog. Scene queries use MobileCLIP's local text encoder and rank the indexed image vectors by cosine similarity. Face inference uses ONNX Runtime with Core ML or a CPU fallback.
 
 ## Decisions
 
@@ -107,7 +112,9 @@ the current model's vectors, so mixing is impossible; re-index by resetting `fac
   together with `Clear-Site-Data`.
 - Audit log: sign-ins (incl. failures), password change, trash/restore, downloads, folder add/remove, person
   create/merge/delete, settings, exports, backup/restore, face-data purge, cache clear.
-- No telemetry, no external requests at runtime (only `scripts/download_models.py` uses the network, at install).
+- The default gallery flow uses the local Mac. The installers download model weights once. The two explicit Claude
+  actions send only submitted query text or approved album metadata to the fixed Anthropic Messages endpoint.
+  ChatGPT photo export is disabled by default and is a separate action.
 - Privacy controls: export labels (no embeddings), delete all face data (detections, embeddings, people, labels, crops).
   Older backups still contain face data until the owner deletes them (`backups/`).
 

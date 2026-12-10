@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { api, faceUrl, type Person } from '../lib/api'
-import { Button, Dialog, Input, useToast } from './ui'
+import { Button, Dialog, Input } from './ui'
+import { useToast } from '../lib/toast'
 
 /** Choose an existing person or create a new one, then confirm the given faces as that person. */
 export default function PersonPicker({

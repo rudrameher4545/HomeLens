@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import time
 from pathlib import Path
@@ -41,6 +40,8 @@ def stats(request: Request):
     # face-indexing progress is about photos; videos are counted separately
     img = db.one(f"""SELECT COUNT(*) AS total,
         SUM(face_status='done') AS indexed, SUM(face_status='pending') AS pending,
+        SUM(face_status='pending' AND folder_id IN
+            (SELECT id FROM folders WHERE enabled=1 AND status='online')) AS ready_pending,
         SUM(face_status='failed') AS failed FROM images WHERE {vis} AND media_kind='image'""")
     videos = db.scalar(f"SELECT COUNT(*) FROM images WHERE {vis} AND media_kind='video'")
     errors = db.scalar("SELECT COUNT(*) FROM images WHERE status='error' AND missing_since IS NULL")
@@ -57,6 +58,7 @@ def stats(request: Request):
     albums = db.scalar("SELECT COUNT(*) FROM albums")
     speed = st.worker.speed()
     pending = img["pending"] or 0
+    ready = img["ready_pending"] or 0
     if time.time() - _size_cache["t"] > 60:
         _size_cache.update(t=time.time(), thumbs=imaging.dir_size(st.cfg.thumbs_dir))
     vm = psutil.virtual_memory()
@@ -67,7 +69,7 @@ def stats(request: Request):
         j["params"] = json.loads(j["params"] or "{}")
     folders = db.all("SELECT id, path, label, status, image_count, last_scan_at, last_error FROM folders")
     return {
-        "images": {"total": img["total"] or 0, "indexed": img["indexed"] or 0, "pending": pending,
+        "images": {"total": img["total"] or 0, "indexed": img["indexed"] or 0, "pending": pending, "ready_pending": ready,
                    "failed": img["failed"] or 0, "errors": errors, "missing": missing, "trashed": trashed},
         "faces": {"total": faces["total"] or 0, "recognized": faces["recognized"] or 0,
                   "confirmed": faces["confirmed"] or 0, "auto": faces["auto"] or 0,
@@ -75,7 +77,7 @@ def stats(request: Request):
                   "unrecognized": (faces["total"] or 0) - (faces["recognized"] or 0)},
         "people": people, "favorites": favorites, "albums": albums,
         "videos": videos or 0, "video_tools": video.tools_status(),
-        "speed_ips": round(speed, 2), "eta_s": round(pending / speed) if speed > 0 else None,
+        "speed_ips": round(speed, 2), "eta_s": round(ready / speed) if speed > 0 and ready else None,
         "system": {"cpu_percent": psutil.cpu_percent(interval=None), "mem_percent": vm.percent,
                    "mem_used": vm.total - vm.available, "mem_total": vm.total,
                    "process_rss": proc.memory_info().rss, "disk_free": du.free, "disk_total": du.total},
@@ -113,6 +115,8 @@ def job_action(body: JobAction, request: Request):
     elif a == "reprocess_failed":
         db.exec("UPDATE images SET mtime_ns=-1 WHERE status='error'")
         db.exec("UPDATE images SET face_status='pending', face_attempts=0, face_error=NULL WHERE face_status='failed' AND media_kind='image'")
+        db.exec("UPDATE images SET face_detection_version=0, face_attempts=0 WHERE face_status='done' AND face_error IS NOT NULL")
+        db.exec("DELETE FROM scene_embeddings WHERE vector IS NULL")
         w.enqueue("scan")
     elif a == "rebuild_clusters":
         w.enqueue("cluster")
@@ -147,12 +151,10 @@ def patch_settings(body: dict, request: Request):
     with st.db.tx() as c:
         for k, v in body.items():
             st.db.set_setting(k, v, conn=c)
-    if "ai_provider" in body:
+    if {"ai_provider", "det_input_size"} & body.keys():
         st.worker.reset_engine()
     if {"recognition_mode", "auto_assign"} & body.keys():
         st.worker.enqueue("recognize")
-    if {"det_threshold", "det_input_size", "min_face_px"} & body.keys():
-        pass  # applies to newly processed images; "reprocess" is an explicit owner action
     st.db.audit("settings.update", None, body, ip=client_ip(request))
     return get_settings(request)
 

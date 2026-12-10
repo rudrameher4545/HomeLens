@@ -9,7 +9,7 @@ dependencies = [
   "sqlalchemy>=2.0",
   "pillow>=10.4",
   "pillow-heif>=0.18",
-  "opencv-python-headless>=4.10",
+  "opencv-contrib-python-headless>=5.1",
   "numpy>=1.26",
   "onnxruntime>=1.19",
   "argon2-cffi>=23.1",
@@ -18,6 +18,9 @@ dependencies = [
   "qrcode>=7.4",
   "zeroconf>=0.132",
   "cryptography>=43",
+  "coremltools>=9 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
+  "ftfy>=6",
+  "regex>=2025",
 ]
 
 [dependency-groups]

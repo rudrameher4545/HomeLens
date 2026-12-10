@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import random
 import threading
 import time
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
+from PIL import Image, ImageEnhance
 from pydantic import BaseModel, Field
 
 from .. import imaging, video
@@ -37,6 +40,13 @@ def parse_filters(request: Request) -> Filters:
         except ValueError:
             raise HTTPException(400, f"invalid {name}")
 
+    memory_day = q.get("memory_day")
+    if memory_day is not None:
+        from datetime import date
+        try:
+            date.fromisoformat(f"2000-{memory_day}")
+        except ValueError:
+            raise HTTPException(400, "Invalid memory date") from None
     return Filters(
         sort=q.get("sort", "taken"), order=q.get("order", "desc"),
         folder_id=num("folder_id", int), dir=q.get("dir"), recursive=q.get("recursive") == "1",
@@ -48,7 +58,22 @@ def parse_filters(request: Request) -> Filters:
         tags=[t for t in (q.get("tags") or "").split(",") if t] or None,
         added_days=num("added_days", int), trashed=q.get("trashed") == "1",
         kind=q.get("kind") if q.get("kind") in ("image", "video") else None,
+        ids=(ints("ids") or [])[:200] if "ids" in q else None,
+        place=(q.get("place") or "").strip()[:120] or None,
+        smile=q.get("smile") == "1", memory_day=memory_day, geo=parse_bounds(q.get("geo")),
     )
+
+
+def parse_bounds(value: str | None) -> tuple[float, float, float, float] | None:
+    if value is None:
+        return None
+    try:
+        south, west, north, east = map(float, value.split(","))
+        if -90 <= south < north <= 90.000001 and -180 <= west < east <= 180.000001:
+            return south, west, north, east
+    except ValueError:
+        pass
+    raise HTTPException(400, "Invalid map bounds")
 
 
 @router.get("/images")
@@ -177,6 +202,74 @@ def original(image_id: int, request: Request, download: int = 0, display: int = 
             img.save(buf, "JPEG", quality=92)
         return Response(buf.getvalue(), media_type="image/jpeg", headers=headers)
     return FileResponse(p, media_type=MIME_BY_EXT.get(r["ext"], "application/octet-stream"), headers=headers)
+
+
+class LocalEdit(BaseModel):
+    brightness: float = Field(default=1, ge=0.5, le=1.5)
+    contrast: float = Field(default=1, ge=0.5, le=1.5)
+    saturation: float = Field(default=1, ge=0, le=2)
+    rotation: Literal[0, 90, 180, 270] = 0
+
+
+@router.post("/images/{image_id}/edited-copy")
+def edited_copy(image_id: int, body: LocalEdit, request: Request):
+    row = _image_row(get_state(request), image_id)
+    if row["media_kind"] != "image" or row["status"] != "ok":
+        raise HTTPException(415, "This item could not be edited as a photo")
+    source = _original_path(row)
+    with _thumb_sem:
+        try:
+            img = imaging.open_image(source, max_side=4096)
+            # shortcut: cap exported copies at 4096 px to bound memory, revisit for full-size exports.
+            img.thumbnail((4096, 4096), Image.Resampling.LANCZOS)
+            rotation = (row["user_rotation"] + body.rotation) % 360
+            if rotation:
+                img = img.rotate(-rotation, expand=True)
+            for enhance, factor in ((ImageEnhance.Brightness, body.brightness),
+                                    (ImageEnhance.Contrast, body.contrast),
+                                    (ImageEnhance.Color, body.saturation)):
+                if factor != 1:
+                    img = enhance(img).enhance(factor)
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=92)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            raise HTTPException(415, "This photo could not be decoded") from None
+    return Response(buf.getvalue(), media_type="image/jpeg",
+                    headers={"Content-Disposition": f'attachment; filename="photo-{image_id}-edited.jpg"'})
+
+
+@router.post("/images/{image_id}/chatgpt-mac")
+def chatgpt_mac(image_id: int, request: Request):
+    """'Edit with ChatGPT' on the Mac itself: put the photo on the Mac clipboard and bring the ChatGPT
+    app forward (or chatgpt.com), so one Cmd+V attaches it. Browsers can't reliably write images to the
+    clipboard after an async fetch, so the server does it. Only for requests from this Mac."""
+    import shutil
+    import subprocess
+    from .. import security
+    if os.environ.get("RG_CHATGPT_EXPORT") != "1":
+        raise HTTPException(403, "ChatGPT photo export is disabled on the Mac")
+    if not security.is_this_mac(client_ip(request)):
+        raise HTTPException(403, "Only available on the Mac itself")
+    st = get_state(request)
+    r = _image_row(st, image_id)
+    if r["media_kind"] != "image":
+        raise HTTPException(415, "not a photo")
+    p = _original_path(r)
+    out = st.cfg.data_dir / "tmp" / "chatgpt.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with _thumb_sem:
+        img = imaging.open_image(p, max_side=2560)          # keeps the upload well under ChatGPT's limit
+        img.convert("RGBA" if img.mode in ("RGBA", "LA", "P") else "RGB").save(out, "PNG", optimize=False)
+    if not shutil.which("osascript"):
+        raise HTTPException(501, "osascript not available")
+    script = f'set the clipboard to (read (POSIX file "{out}") as «class PNGf»)'
+    res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=20)
+    if res.returncode != 0:
+        raise HTTPException(500, f"couldn't copy the photo: {res.stderr.strip()[:200]}")
+    app = Path("/Applications/ChatGPT.app").exists()
+    subprocess.run(["open", "-a", "ChatGPT"] if app else ["open", "https://chatgpt.com/"], timeout=20)
+    st.db.audit("image.chatgpt", str(image_id), ip=client_ip(request))
+    return {"ok": True, "app": app}
 
 
 def _video_thumb(st, r: dict, dest: Path, px: int, headers: dict) -> Response:

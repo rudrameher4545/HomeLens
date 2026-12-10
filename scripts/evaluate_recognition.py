@@ -13,6 +13,7 @@ calibration, the rest is the held-out test set. Matching uses exactly the app's 
 (top-3 mean similarity, absolute threshold, top-1/top-2 margin, quality floor).
 
     .venv/bin/python scripts/evaluate_recognition.py DATASET [--refs 8 --calib 4 --far 0.001]
+    .venv/bin/python scripts/evaluate_recognition.py DATASET --clusters
 
 Nothing is written to the app database. Results print as JSON.
 """
@@ -22,7 +23,10 @@ import argparse
 import json
 import random
 import sys
+import tempfile
+import time
 from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -33,7 +37,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from rudra_gallery import imaging  # noqa: E402
 from rudra_gallery.config import load_config  # noqa: E402
 from rudra_gallery.faces.engine import FaceEngine  # noqa: E402
-from rudra_gallery.faces.recognition import decide  # noqa: E402
+from rudra_gallery.faces.recognition import cluster_unknown, decide  # noqa: E402
 from rudra_gallery.safety import SUPPORTED_EXTS  # noqa: E402
 from rudra_gallery.settings import MODES  # noqa: E402
 
@@ -61,6 +65,55 @@ def score(refs: dict[str, np.ndarray], e: np.ndarray) -> tuple[list[str], np.nda
     return names, s
 
 
+def evaluate_clusters(engine, people: list[Path], files) -> dict:
+    from rudra_gallery.db import DB, make_engine, migrate
+    from rudra_gallery.faces.engine import EMBED_DIM, MODEL_ID, PREPROCESS_VERSION
+    from rudra_gallery.settings import CLUSTER_MIN_QUALITY, CLUSTER_THRESHOLD
+
+    labeled = {}
+    n = 0
+    with tempfile.TemporaryDirectory(prefix="rudra-gallery-clusters-") as root:
+        path = Path(root) / "clusters.db"
+        sql = make_engine(path)
+        migrate(sql, path)
+        db = DB(sql)
+        db.exec("INSERT INTO folders(id,path,label,created_at) VALUES(1,:p,'cluster sample',0)", p=root)
+        for person in people:
+            paths = files(person)
+            n += len(paths)
+            for photo, embedding, quality in embed_dir(engine, paths):
+                if embedding is None:
+                    continue
+                ident = len(labeled) + 1
+                labeled[ident] = person.name
+                db.exec("""INSERT INTO images(id,folder_id,rel_path,rel_dir,filename,ext,size,mtime_ns,taken_at,added_at,updated_at)
+                           VALUES(:i,1,:rel,:p,:name,:ext,1,0,0,0,0)""",
+                        i=ident, rel=f"{person.name}/{photo.name}", p=person.name, name=photo.name, ext=photo.suffix)
+                db.exec("""INSERT INTO faces(id,image_id,model_id,x1,y1,x2,y2,det_score,landmarks,quality,blur,yaw,roll,size_px,created_at)
+                           VALUES(:i,:i,:m,0,0,1,1,1,'[]',:q,0,0,0,32,0)""", i=ident, m=MODEL_ID, q=quality)
+                db.exec("INSERT INTO face_embeddings VALUES(:i,:m,:p,:d,:v)", i=ident, m=MODEL_ID,
+                        p=PREPROCESS_VERSION, d=EMBED_DIM, v=embedding.astype(np.float32).tobytes())
+        t = time.perf_counter()
+        result = cluster_unknown(db)
+        seconds = time.perf_counter() - t
+        clusters = {row["id"]: row["cluster_id"] for row in db.all("SELECT id,cluster_id FROM faces")}
+        sql.dispose()
+    tp = fp = fn = tn = 0
+    for a, b in combinations(labeled, 2):
+        same_person = labeled[a] == labeled[b]
+        same_cluster = clusters[a] is not None and clusters[a] == clusters[b]
+        tp += same_person and same_cluster
+        fp += not same_person and same_cluster
+        fn += same_person and not same_cluster
+        tn += not same_person and not same_cluster
+    return {**result, "input_photos": n, "detected_labeled_faces": len(labeled), "identities": len(people),
+            "seconds": round(seconds, 4), "threshold": CLUSTER_THRESHOLD, "quality_floor": CLUSTER_MIN_QUALITY,
+            "tp_pairs": tp, "fp_pairs": fp, "fn_pairs": fn, "tn_pairs": tn,
+            "pair_precision": tp / (tp + fp) if tp + fp else None,
+            "pair_recall": tp / (tp + fn) if tp + fn else None,
+            "pair_f1": (2 * tp) / (2 * tp + fp + fn) if 2 * tp + fp + fn else None}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dataset", type=Path)
@@ -69,6 +122,7 @@ def main():
     ap.add_argument("--far", type=float, default=0.001, help="target false-accept rate for calibration")
     ap.add_argument("--mode", default="strict", choices=["strict", "balanced"])
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--clusters", action="store_true", help="evaluate the production clustering rule on labeled photos")
     a = ap.parse_args()
     cfg = load_config()
     engine = FaceEngine(cfg.models_dir, "coreml")
@@ -78,6 +132,9 @@ def main():
         return sorted(p for p in d.iterdir() if p.suffix.lower() in SUPPORTED_EXTS)
 
     people = [d for d in sorted(a.dataset.iterdir()) if d.is_dir() and not d.name.startswith("_")]
+    if a.clusters:
+        print(json.dumps(evaluate_clusters(engine, people, files), indent=2))
+        return
     refs, calib, test = {}, [], []
     no_face = 0
     for d in people:

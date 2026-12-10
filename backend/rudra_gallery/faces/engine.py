@@ -15,6 +15,8 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from ..settings import FACE_DETAIL_MIN_SIDE
+
 log = logging.getLogger(__name__)
 
 DETECTOR_FILE = "det_10g.onnx"
@@ -61,12 +63,15 @@ def _nms(dets: np.ndarray, thresh: float) -> list[int]:
     return keep
 
 
-def _make_session(path: Path, providers: list[str], threads: int) -> ort.InferenceSession:
+def _make_session(path: Path, providers: list[str], threads: int, detector_size: int | None = None) -> ort.InferenceSession:
     so = ort.SessionOptions()
     so.intra_op_num_threads = threads
     so.inter_op_num_threads = 1
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     so.log_severity_level = 3
+    if detector_size is not None:
+        # The shipped SCRFD model names both dynamic spatial input dimensions "?".
+        so.add_free_dimension_override_by_name("?", detector_size)
     return ort.InferenceSession(str(path), sess_options=so, providers=providers)
 
 
@@ -77,9 +82,10 @@ class _Model:
     "GetStaticOutputShape" errors. Those images used to be marked failed - now they run on CPU.
     """
 
-    def __init__(self, path: Path, providers: list[str], threads: int):
+    def __init__(self, path: Path, providers: list[str], threads: int, detector_size: int | None = None):
         self.path, self.threads = path, threads
-        self.session = _make_session(path, providers, threads)
+        self.detector_size = detector_size
+        self.session = _make_session(path, providers, threads, detector_size)
         self.accelerated = providers[0] != "CPUExecutionProvider"
 
     def run(self, names, feeds):
@@ -89,20 +95,21 @@ class _Model:
             if not self.accelerated:
                 raise
             log.warning("accelerated inference failed for %s; switching this model to CPU", self.path.name, exc_info=True)
-            self.session = _make_session(self.path, ["CPUExecutionProvider"], self.threads)
+            self.session = _make_session(self.path, ["CPUExecutionProvider"], self.threads, self.detector_size)
             self.accelerated = False
             return self.session.run(names, feeds)
 
 
 class SCRFD:
-    def __init__(self, path: Path, providers: list[str], threads: int = 4):
-        self.model = _Model(path, providers, threads)
-        self.session = self.model.session
-        self.input_name = self.session.get_inputs()[0].name
-        self.output_names = [o.name for o in self.session.get_outputs()]
+    def __init__(self, path: Path, providers: list[str], threads: int = 4, input_size: int = 640):
+        self.providers = providers
+        self.model = _Model(path, providers, threads, input_size)
+        self.input_name = self.model.session.get_inputs()[0].name
+        self.output_names = [o.name for o in self.model.session.get_outputs()]
         self.strides = [8, 16, 32]
         self.num_anchors = 2
         self._centers: dict = {}
+        self._detail = None
 
     def detect(self, img_bgr: np.ndarray, thresh: float = 0.5, input_size: int = 640,
                nms_thresh: float = 0.4) -> tuple[np.ndarray, np.ndarray]:
@@ -112,11 +119,14 @@ class SCRFD:
             new_h, new_w = input_size, int(input_size / im_ratio)
         else:
             new_w, new_h = input_size, int(input_size * im_ratio)
-        scale = new_h / h
+        new_w, new_h = max(1, new_w), max(1, new_h)
+        scale = np.array([new_w / w, new_h / h], dtype=np.float32)
         resized = cv2.resize(img_bgr, (new_w, new_h))
         det_img = np.zeros((input_size, input_size, 3), dtype=np.uint8)
         det_img[:new_h, :new_w, :] = resized
         blob = cv2.dnn.blobFromImage(det_img, 1.0 / 128, (input_size, input_size), (127.5, 127.5, 127.5), swapRB=True)
+        if input_size != self.model.detector_size:
+            self.model = _Model(self.model.path, self.providers, self.model.threads, input_size)
         outs = self.model.run(self.output_names, {self.input_name: blob})
         scores_l, boxes_l, kps_l = [], [], []
         fmc = len(self.strides)
@@ -143,7 +153,7 @@ class SCRFD:
             kps[:, :, 0] = c[:, 0:1] + k[:, 0::2]
             kps[:, :, 1] = c[:, 1:2] + k[:, 1::2]
             scores_l.append(scores[pos])
-            boxes_l.append(boxes / scale)
+            boxes_l.append((boxes.reshape(-1, 2, 2) / scale).reshape(-1, 4))
             kps_l.append(kps / scale)
         if not scores_l:
             return np.zeros((0, 5), np.float32), np.zeros((0, 5, 2), np.float32)
@@ -153,8 +163,34 @@ class SCRFD:
         order = scores.argsort()[::-1]
         dets = np.hstack([boxes, scores[:, None]]).astype(np.float32)[order]
         kps = kps[order]
+        dets[:, :4:2] = np.clip(dets[:, :4:2], 0, w)
+        dets[:, 1:4:2] = np.clip(dets[:, 1:4:2], 0, h)
+        valid = (dets[:, 2] > dets[:, 0]) & (dets[:, 3] > dets[:, 1])
+        dets, kps = dets[valid], kps[valid]
         keep = _nms(dets, nms_thresh)
         return dets[keep], kps[keep]
+
+    def detect_photo(self, img: np.ndarray, thresh: float, input_size: int) -> tuple[np.ndarray, np.ndarray]:
+        h, w = img.shape[:2]
+        if input_size != 640 or max(h, w) < FACE_DETAIL_MIN_SIDE:
+            return self.detect(img, thresh, input_size)
+
+        # Weak candidates can trigger a closer look, but still have to pass the chosen threshold.
+        candidates, landmarks = self.detect(img, min(thresh, 0.35), input_size)
+        confident = candidates[:, 4] >= thresh
+        dets, kps = candidates[confident], landmarks[confident]
+        sides = np.min(candidates[:, 2:4] - candidates[:, :2], axis=1)
+        if len(dets) < 2 and not np.any(sides < 0.12 * max(h, w)):
+            return dets, kps
+
+        if self._detail is None:
+            self._detail = SCRFD(self.model.path, self.providers, self.model.threads, 1280)
+        detail, detail_points = self._detail.detect(img, thresh, 1280)
+        detected = np.concatenate((dets, detail))
+        priorities = detected.copy()
+        priorities[:len(dets), 4] += 1  # Keep the first pass's boxes for faces it already found.
+        keep = _nms(priorities, 0.4)
+        return detected[keep], np.concatenate((kps, detail_points))[keep]
 
 
 class ArcFace:
@@ -215,7 +251,7 @@ def assess_quality(aligned: np.ndarray, kps: np.ndarray, bbox: np.ndarray, det_s
 class FaceEngine:
     """Thread-safe wrapper; one instance per process."""
 
-    def __init__(self, models_dir: Path, provider: str = "auto", threads: int = 4):
+    def __init__(self, models_dir: Path, provider: str = "auto", threads: int = 4, detector_size: int = 640):
         det = models_dir / DETECTOR_FILE
         emb = models_dir / EMBEDDER_FILE
         if not det.exists() or not emb.exists():
@@ -226,14 +262,14 @@ class FaceEngine:
         else:
             providers = ["CPUExecutionProvider"]
         self.providers = providers
-        self.detector = SCRFD(det, providers, threads)
+        self.detector = SCRFD(det, providers, threads, detector_size)
         self.embedder = ArcFace(emb, providers, threads)
         self.lock = threading.Lock()
 
     def analyze(self, img_bgr: np.ndarray, scale_to_original: float = 1.0, det_thresh: float = 0.5,
                 input_size: int = 640, min_face_px: float = 20) -> list[Face]:
         with self.lock:
-            dets, kpss = self.detector.detect(img_bgr, thresh=det_thresh, input_size=input_size)
+            dets, kpss = self.detector.detect_photo(img_bgr, thresh=det_thresh, input_size=input_size)
             faces: list[Face] = []
             aligned = []
             for d, k in zip(dets, kpss):
